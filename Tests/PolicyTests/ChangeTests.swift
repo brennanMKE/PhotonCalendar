@@ -49,6 +49,38 @@ import Testing
         #expect(try decide(.add(content()), all) == .allowed(needsApproval: false))
     }
 
+    /// All 1024 kinds of roles: every set of actions, and every switch that the configuration has. None gets around the approval.
+    @Test func noConfigurationTurnsTheApprovalOff() throws {
+        let known = try KnownPeople([#require(EmailAddress("bob@example.com")), #require(EmailAddress("eve@example.com"))]), home = try CalendarName("home")
+        let requests: [ChangeRequest] = try [
+            .add(content(guests: ["eve@example.com"])), .change(event(), to: content(guests: ["eve@example.com"])), .change(event(guests: [bob]), to: content()),
+            .change(event(guests: [bob]), to: content(), dates: content(repeats: "FREQ=DAILY;COUNT=2")), .remove(event(guests: [bob])),
+            .remove(event(guests: [bob]), dates: content(repeats: "FREQ=DAILY;COUNT=2")), .answer(event(organizer: .other(bob.person), guests: [owner])),
+        ]
+        var allowed = 0
+        for bits in 0..<1024 {
+            func has(_ bit: Int) -> Bool { bits >> bit & 1 == 1 }
+            let actions = Set(Action.allCases.enumerated().filter { has($0.offset) }.map(\.element))
+            // Some sets can't be a role at all.
+            guard let role = try? Role(
+                name: "r", actions: actions, calendars: has(6) ? .any : .only([home]), daysBack: 3650, daysAhead: 3650,
+                details: has(7) ? Set(Detail.allCases) : [], seesPrivateEvents: has(8), seesUnknownOrganizers: has(9), changesPerHour: Role.Limit.changesPerHour,
+                guestsPerEvent: Role.Limit.guestsPerEvent, guestsPerDay: Role.Limit.guestsPerDay)
+            else { continue }
+            for request in requests {
+                for asProposal in [false, true] {
+                    switch try role.decide(request, asProposal: asProposal, in: calendar(isShared: has(6)), known: known, now: now) {
+                    case .allowed(let needsApproval):
+                        allowed += 1
+                        #expect(needsApproval, "\(actions) \(request)")
+                    case .refused: break
+                    }
+                }
+            }
+        }
+        #expect(allowed > 500)
+    }
+
     @Test func changingNeedsToSeeTheEvent() throws {
         let editor = try role([.read, .edit])
         for (found, reason) in try [(nil, Refusal.notFound), (event(in: 40), .eventOutsideWindow), (event(visibility: .onlyOwner), .privateEvent),
