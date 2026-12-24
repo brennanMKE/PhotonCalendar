@@ -12,12 +12,12 @@ package struct CalDAVLogin: Sendable {
     let secret: Secret
 
     /// - Parameter password: one that is only for this program, if the provider has such passwords. iCloud and Fastmail want that.
-    package init?(server: CalDAVServer, account: EmailAddress, user: String, password: String) {
-        guard !user.isEmpty, !password.isEmpty, !user.utf8.contains(UInt8(ascii: ":")), (user + password).unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }),
-              let secret = Secret(Base64.encode(Array("\(user):\(password)".utf8)))
+    package init?(_ account: CalDAVAccount, password: String) {
+        guard 1...1024 ~= password.utf8.count, password.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }),
+              let secret = Secret(Base64.encode(Array("\(account.user):\(password)".utf8)))
         else { return nil }
-        self.server = server
-        self.account = account
+        server = account.server
+        self.account = account.account
         self.secret = secret
     }
 }
@@ -65,10 +65,15 @@ package final class CalDAVSource: CalendarSource {
 
     // MARK: Finding the calendars
 
-    package func calendars() async throws(SourceError) -> [CalendarEntry] {
+    package func calendars() async throws(SourceError) -> [CalendarEntry] { try await list().map(\.entry) }
+
+    /// The ids with the names that the owner gave them. Others can share calendars, so these names aren't for agents.
+    package func calendarNames() async throws(SourceError) -> [(id: CalendarID, name: String?)] { try await list().map { ($0.entry.id, $0.name) } }
+
+    private func list() async throws(SourceError) -> [(entry: CalendarEntry, name: String?)] {
         let account = try await account()
         let list = try await ask("PROPFIND", account.home, depth: 1, """
-            <D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:resourcetype/><D:current-user-privilege-set/>\
+            <D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:resourcetype/><D:displayname/><D:current-user-privilege-set/>\
             <C:supported-calendar-component-set/></D:prop></D:propfind>
             """)
         guard !list.isCut, list.items.count <= Limit.calendars else { throw .unreadable }
@@ -84,7 +89,7 @@ package final class CalDAVSource: CalendarSource {
                 set.all("privilege").contains { $0.first("all") != nil || $0.first("write") != nil || $0.first("write-content") != nil }
             } ?? true
             // No property says this at all servers.
-            return CalendarEntry(id: id, isShared: true, isWritable: isWritable)
+            return (CalendarEntry(id: id, isShared: true, isWritable: isWritable), item.property("displayname")?.trimmed)
         }
     }
 

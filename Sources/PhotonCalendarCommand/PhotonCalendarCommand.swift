@@ -51,12 +51,12 @@ struct PhotonCalendarCommand {
         usage: photoncalendar serve --port <port>   try it on 127.0.0.1 with an invented calendar; 0 picks a free port
                photoncalendar check <folder>        explain the photoncalendar.json in that folder; changes nothing
                photoncalendar key                   make a key for an agent
-               photoncalendar sign-in <folder>      sign in at Google
-               photoncalendar sign-out <folder>     end the login at Google
+               photoncalendar sign-in <folder>      sign in at Google, or at your CalDAV server
+               photoncalendar sign-out <folder>     end the login at Google, or forget the password
                photoncalendar create-ledger <folder>
                                                     make the ledger that counts changes, once, before agents may change events
                photoncalendar stop <folder>         stop all changes by agents, also while serve runs
-               photoncalendar serve <folder>        let agents use the calendar at Google
+               photoncalendar serve <folder>        let agents use your calendar
                photoncalendar --version
 
         With an invented calendar, serve prints a key that works until it stops.
@@ -108,6 +108,16 @@ struct PhotonCalendarCommand {
         case .signIn(let folder):
             await orExit {
                 let account = try await Account(folder: folder, now: now)
+                if case .calDAV = account.configuration.provider {
+                    guard let password = await blocking({ SecretPrompt.ask("Password for this program at your CalDAV server (it isn't shown):") }) else {
+                        throw CommandProblem("There was no password.")
+                    }
+                    let calendars = try await account.signIn(password: password)
+                    print("You are signed in. The ids of your calendars, for \(OwnFolder.configurationName):\n")
+                    for calendar in calendars { print("  \(calendar)") }
+                    await account.close()
+                    return
+                }
                 guard let secret = await blocking({ SecretPrompt.ask("Client secret of your app at Google (it isn't shown):") }) else {
                     throw CommandProblem("There was no client secret.")
                 }

@@ -33,7 +33,8 @@ struct CalDAVSetup {
             defer { group.cancelAll() }
             let port = try #require(try await host.waitUntilRunning().first).port
             let client = ProviderClient { _ in .tcp(host: "127.0.0.1", port: port) }
-            let place = try #require(CalDAVServer(address)), login = try #require(CalDAVLogin(server: place, account: account, user: ScriptedCalDAV.user, password: ScriptedCalDAV.password))
+            let place = try #require(CalDAVServer(address)), owner = try #require(CalDAVAccount(server: place, account: account, user: ScriptedCalDAV.user))
+            let login = try #require(CalDAVLogin(owner, password: ScriptedCalDAV.password))
             let source = CalDAVSource(login: login, connection: client, zone: berlin, clock: clock, now: { now })
             // Every pause passes at once.
             group.addTask { [clock] in
@@ -199,8 +200,10 @@ struct CalDAVSetup {
 
     @Test func logins() throws {
         let server = try #require(CalDAVServer(ScriptedCalDAV.address))
-        for (user, password) in [("", "a"), ("a", ""), ("a:b", "c"), ("a", "b\r\nX: y")] { #expect(CalDAVLogin(server: server, account: alex, user: user, password: password) == nil) }
-        let login = try #require(CalDAVLogin(server: server, account: alex, user: "é", password: "geheim"))
+        for user in ["", "a:b", "a\r\nb"] { #expect(CalDAVAccount(server: server, account: alex, user: user) == nil) }
+        let account = try #require(CalDAVAccount(server: server, account: alex, user: "é"))
+        for password in ["", "b\r\nX: y"] { #expect(CalDAVLogin(account, password: password) == nil) }
+        let login = try #require(CalDAVLogin(account, password: "geheim"))
         #expect(!"\(login)".contains("geheim") && !"\(login)".contains(login.secret.reveal()))
     }
 }

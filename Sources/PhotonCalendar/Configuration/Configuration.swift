@@ -2,6 +2,7 @@
 
 package import AgentInterface
 package import AuditLog
+package import CalDAV
 package import CalendarCore
 package import Changes
 package import GoogleCalendar
@@ -21,6 +22,11 @@ package struct Configuration: Sendable, Equatable {
         package let appID: String
     }
 
+    package enum Provider: Sendable, Equatable {
+        case google(Google)
+        case calDAV(CalDAVAccount)
+    }
+
     package struct Agent: Sendable, Equatable {
         package let name: String
         package let role: Role
@@ -30,7 +36,7 @@ package struct Configuration: Sendable, Equatable {
         package let revokedKeys: [String]
     }
 
-    package let google: Google
+    package let provider: Provider
     /// Where the owner's days begin and end.
     package let zone: Zone
     /// In the order of the file, as everything else.
@@ -41,15 +47,23 @@ package struct Configuration: Sendable, Equatable {
     /// On this computer only. 0 picks a free one.
     package let port: UInt16
 
-    /// The account's name in the file with the logins.
-    package var loginName: String { google.account.text.untrustedValue }
+    /// The owner's address.
+    package var account: EmailAddress {
+        switch provider {
+        case .google(let google): google.account
+        case .calDAV(let account): account.account
+        }
+    }
+
+    /// The account's name in the file with Google's logins.
+    package var loginName: String { account.text.untrustedValue }
 
     package var setup: CalendarSetup { CalendarSetup(calendars: calendars, zone: zone, known: known) }
 
     /// Whether some agent may ask for changes. Otherwise nothing that changes events is even loaded.
     package var hasChanges: Bool { agents.contains { !$0.role.actions.isDisjoint(with: [.propose, .edit, .invite, .respond]) } }
 
-    /// What the login needs so that all agents can do what their roles allow, and no more.
+    /// What a login at Google needs so that all agents can do what their roles allow, and no more.
     package var scopes: Set<GoogleScope> {
         var scopes: Set<GoogleScope> = [.calendarList]
         for agent in agents {
@@ -60,9 +74,9 @@ package struct Configuration: Sendable, Equatable {
         return scopes
     }
 
-    /// The stored login, if it was made with the app in the file.
+    /// The stored login at Google, if it was made with the app in the file.
     package func login(in folder: OwnFolder) throws(LoginFileError) -> GoogleLogin? {
-        guard let login = try folder.logins.login(for: loginName), login.app.id == google.appID else { return nil }
+        guard case .google(let google) = provider, let login = try folder.logins.login(for: loginName), login.app.id == google.appID else { return nil }
         return login
     }
 
@@ -129,6 +143,7 @@ package struct OwnFolder: Sendable {
     package init(_ path: String) { self.path = path }
 
     package var logins: LoginFile { LoginFile(folder: path) }
+    package var password: CalDAVLoginFile { CalDAVLoginFile(folder: path) }
     package var ledger: ChangeLedger { ChangeLedger(folder: path) }
 
     /// **Only for the owner's own command.** An empty ledger has counted nothing, so nothing else may make one.
@@ -149,10 +164,15 @@ package struct OwnFolder: Sendable {
     package func report() throws(Problem) -> CheckReport {
         let check = try check()
         guard let configuration = check.configuration else { return CheckReport(check, login: .missing) }
-        do {
-            return CheckReport(check, login: try configuration.login(in: self).map { .stored($0.scopes) } ?? .missing)
-        } catch {
-            return CheckReport(check, login: .problem(error))
+        switch configuration.provider {
+        case .google:
+            do { return CheckReport(check, login: try configuration.login(in: self).map { .stored($0.scopes) } ?? .missing) } catch {
+                return CheckReport(check, login: .problem("\(error)"))
+            }
+        case .calDAV(let account):
+            do { return CheckReport(check, login: try password.login(for: account) == nil ? .missing : .password) } catch {
+                return CheckReport(check, login: .problem("\(error)"))
+            }
         }
     }
 }

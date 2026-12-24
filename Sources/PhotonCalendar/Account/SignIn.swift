@@ -4,13 +4,13 @@ package import HTTPCore
 import Synchronization
 import ProviderHTTP
 
-/// The owner's account at Google, as the folder describes it.
+/// The owner's account at the provider, as the folder describes it.
 package struct Account: Sendable {
     package let folder: OwnFolder
     package let configuration: Configuration
     let client: ProviderClient
     let now: @Sendable () -> Instant
-    /// For pauses before Google is asked again.
+    /// For pauses before the provider is asked again.
     let clock: any Clock<Duration>
 
     init(
@@ -24,21 +24,27 @@ package struct Account: Sendable {
         self.now = now
     }
 
-    /// Reads the configuration. Nothing is sent to Google yet.
+    /// Reads the configuration. Nothing is sent to the provider yet.
     package init(folder path: String, now: @escaping @Sendable () -> Instant) async throws {
         let folder = OwnFolder(path), check: ConfigurationCheck
         do { check = try await blocking { try folder.check() } } catch { throw CommandProblem("The folder can't be used: \(error)") }
         guard let configuration = check.configuration else {
             throw CommandProblem("\(OwnFolder.configurationName) has mistakes. Run: photoncalendar check <folder>")
         }
-        guard let client = ProviderClient.overHTTPS() else { throw CommandProblem("This system can't connect to Google yet. See issue #0036.") }
+        guard let client = ProviderClient.overHTTPS() else { throw CommandProblem("This system can't make HTTPS connections yet. See issue #0036.") }
         self.init(folder: folder, configuration: configuration, client: client, now: now)
     }
 
-    /// Closes the connections to Google.
+    /// Closes the connections.
     package func close() async { await client.close() }
 
     package func signOut() async throws {
+        if case .calDAV = configuration.provider {
+            let wasThere: Bool
+            do { wasThere = try await blocking { [folder] in try folder.password.remove() } } catch { throw CommandProblem("\(error)") }
+            guard wasThere else { throw CommandProblem("Nobody is signed in.") }
+            return
+        }
         let login: GoogleLogin?
         do { login = try await blocking { [folder, configuration] in try folder.logins.login(for: configuration.loginName) } } catch { throw CommandProblem("\(error)") }
         guard let login else { throw CommandProblem("Nobody is signed in.") }
@@ -63,7 +69,7 @@ package final class SignInAttempt: HTTPHandler {
     private let results = BoundedAsyncQueue<Result<Secret, SignInError>>(capacity: 1)
 
     package init(_ account: Account, secret: String) throws(CommandProblem) {
-        guard let app = GoogleApp(id: account.configuration.google.appID, secret: secret) else { throw CommandProblem("The client secret can't be right.") }
+        guard case .google(let google) = account.configuration.provider, let app = GoogleApp(id: google.appID, secret: secret) else { throw CommandProblem("The client secret can't be right.") }
         self.account = account
         self.app = app
     }
@@ -119,7 +125,7 @@ package final class SignInAttempt: HTTPHandler {
             } catch {
                 throw CommandProblem("Google accepted the login, but didn't say whose it is (\(error)). It wasn't stored.")
             }
-            guard owner == account.configuration.google.account else {
+            guard owner == account.configuration.account else {
                 throw CommandProblem("You signed in with another account than the one in \(OwnFolder.configurationName). That login wasn't stored.")
             }
             do { try await blocking { [folder = account.folder] in try folder.logins.store(login) } } catch {

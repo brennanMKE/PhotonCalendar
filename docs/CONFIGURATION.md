@@ -17,7 +17,8 @@ to nothing. Its exit status is 0 if the file can be used, also with warnings, 1 
 | File | What it is |
 |---|---|
 | `photoncalendar.json` | Yours to write. PhotonCalendar never changes it |
-| `logins` | The login to your calendar. **Whoever can read it can use your calendar** |
+| `logins` | The login at Google. **Whoever can read it can use your calendar** |
+| `caldav-login` | The password for your CalDAV server. **Whoever can read it can use your calendars** |
 | `audit.jsonl` | What agents asked for, and what was decided |
 | `changes` | The [ledger](CHANGE-LEDGER.md) of changes, with the earlier versions of events. Only if agents may change something |
 
@@ -40,7 +41,8 @@ Move the folder only as a whole.
 | `port` | Where programs on this computer reach PhotonCalendar. 0 picks a free one. Other computers can't reach it |
 | `timeZone` | Such as `"Europe/Berlin"`. Your days begin and end there |
 | `google` | `account`: your address. `appID`: the client ID of your own app at Google |
-| `calendars` | The names that agents see, each with the calendar's id at Google. The id of your main calendar is your address |
+| `caldav` | In place of `google`: a [CalDAV server](#a-caldav-server) |
+| `calendars` | The names that agents see, each with the calendar's id at Google or at your server. At Google, the id of your main calendar is your address |
 | `knownPeople` | Addresses. Events that other people made are hidden from agents, because anybody can send an invitation with instructions for agents in it. That you accepted an invitation doesn't put its sender here |
 | `roles` | Roles by name |
 | `agents` | Agents by name: `role`, and `keys` |
@@ -72,6 +74,28 @@ photoncalendar serve ~/.photoncalendar
 - After you change what a role may do, `serve` says if you have to sign in again.
 - `sign-out` ends the login at Google and removes it from the folder.
 - `serve` reads the file when it starts. Restart it after a change, also after revoking a key.
+
+## A CalDAV server
+
+**Not tried with a real server yet.** For iCloud, Fastmail, Nextcloud and others, write this in place of `google`:
+
+```json
+"caldav": {"account": "alex@example.com", "server": "https://dav.example.com/dav/", "user": "alex"}
+```
+
+| Key | Value |
+|---|---|
+| `account` | Your address at the server. Events with guests are sent in its name. The server must confirm that it is yours |
+| `server` | The exact address of the server, with `https://`. For iCloud it is `https://caldav.icloud.com/`. Others say it in their help. PhotonCalendar follows no redirects |
+| `user` | Your name for signing in. Often it is your address |
+
+- `sign-in` asks for the password, tries it, and shows the ids of your calendars for `calendars`. You can leave `calendars` empty (`{}`) until then.
+- Make a password only for PhotonCalendar, if your provider has that ("app-specific password" or "app password"). iCloud and Fastmail accept no other.
+- **The password lets PhotonCalendar do everything with your calendars.** CalDAV can't narrow that as Google can. Only the roles limit agents.
+- The password is kept in the file `caldav-login`, together with the server it is for. It isn't sent anywhere else, also if you change
+  the configuration. The only exception is iCloud, which keeps calendars at hosts such as `p42-caldav.icloud.com`.
+- `sign-out` removes the password from the folder. Take it away at your provider too.
+- Your server sends invitations by itself when an event with guests is saved, so that always needs your approval.
 
 ## Letting agents change events
 

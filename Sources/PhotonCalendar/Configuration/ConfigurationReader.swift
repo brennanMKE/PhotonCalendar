@@ -2,6 +2,7 @@
 
 import AgentInterface
 import CalendarCore
+import CalDAV
 import GoogleCalendar
 import JSON
 import Policy
@@ -103,16 +104,16 @@ struct ConfigurationReader {
             return nil
         }
         guard let fields = fields(of: root, [
-            Key("version", "; write \(Configuration.version)"), Key("google"), Key("timeZone", "; write \"Europe/Berlin\", for example"),
+            Key("version", "; write \(Configuration.version)"), Key("google", nil), Key("caldav", nil), Key("timeZone", "; write \"Europe/Berlin\", for example"),
             Key("calendars"), Key("knownPeople", "; write [] if there are none"), Key("roles"), Key("agents", "; write {} if there are none"),
             Key("port", "; write 0 for a free one"),
         ]) else { return nil }
         if let version = fields["version"] { _ = integer(version) }
 
-        let google = fields["google"].flatMap { google($0) }
+        let provider = provider(fields, at: root)
         let zone = fields["timeZone"].flatMap { zone($0) }
         var ids: [String: String] = [:]
-        var calendars = table(fields["calendars"], "calendar") { $0.calendar($1, $2, &ids) }
+        var calendars = table(fields["calendars"], "calendar") { $0.calendar($1, $2, isGoogle: fields["caldav"] == nil, &ids) }
         let known = fields["knownPeople"].flatMap { node in
             list(node, "addresses", key: { Array($0.text.untrustedValue.utf8) }) { $0.address($1) }
         }
@@ -122,11 +123,11 @@ struct ConfigurationReader {
         refuseEqualNames(agents, "agent")
         let port = fields["port"].flatMap { number($0, in: 0...65_535).flatMap(UInt16.init(exactly:)) }
 
-        guard !hasErrors, let google, let zone, let known, let port else { return nil }
+        guard !hasErrors, let provider, let zone, let known, let port else { return nil }
         warnAboutUnused(calendars, "no role names this calendar")
         warnAboutUnused(roles, "no agent has this role")
         return Configuration(
-            google: google, zone: zone, calendars: calendars.values, known: KnownPeople(Set(known)), roles: roles.values,
+            provider: provider, zone: zone, calendars: calendars.values, known: KnownPeople(Set(known)), roles: roles.values,
             agents: agents.values, port: port)
     }
 
@@ -153,7 +154,36 @@ struct ConfigurationReader {
         report(.error, message, offset: failure.offset, path: failure.path)
     }
 
-    // MARK: Google, calendars, roles and agents
+    // MARK: Provider, calendars, roles and agents
+
+    private mutating func provider(_ fields: [String: Node], at root: Node) -> Configuration.Provider? {
+        switch (fields["google"], fields["caldav"]) {
+        case (let node?, nil): return google(node).map { .google($0) }
+        case (nil, let node?): return calDAV(node).map { .calDAV($0) }
+        case (nil, nil): error("either \"google\" or \"caldav\" is missing", at: root)
+        case (_?, let node?): error("there can be \"google\" or \"caldav\", but not both", at: node)
+        }
+        return nil
+    }
+
+    private mutating func calDAV(_ node: Node) -> CalDAVAccount? {
+        guard let fields = fields(of: node, [
+            Key("account"), Key("server", "; it is the address of your CalDAV server, such as \"https://caldav.icloud.com/\""), Key("user", "; often it is your address"),
+        ]) else { return nil }
+        let account = fields["account"].flatMap { address($0) }, user = fields["user"].flatMap { plainText($0, limit: 256) }
+        var server: CalDAVServer?
+        if let node = fields["server"], let text = plainText(node, limit: 2048) {
+            server = CalDAVServer(text)
+            // It isn't repeated, because it could have a password in it.
+            if server == nil { error("must be an address with https:// and without a user name, a password or a question mark", at: node) }
+        }
+        guard let account, let user, let server else { return nil }
+        guard let login = CalDAVAccount(server: server, account: account, user: user) else {
+            error("can't have a colon in it", at: fields["user"]!)
+            return nil
+        }
+        return login
+    }
 
     private mutating func google(_ node: Node) -> Configuration.Google? {
         guard let fields = fields(of: node, [Key("account"), Key("appID", "; it is the client ID of your app at Google")]) else { return nil }
@@ -169,12 +199,12 @@ struct ConfigurationReader {
         return nil
     }
 
-    private mutating func calendar(_ name: String, _ node: Node, _ ids: inout [String: String]) -> CalendarSetup.Entry? {
+    private mutating func calendar(_ name: String, _ node: Node, isGoogle: Bool, _ ids: inout [String: String]) -> CalendarSetup.Entry? {
         let calendar = checked(at: node) { () throws(RoleError) in try CalendarName(name) }
         guard let text = plainText(node, limit: 1024) else { return nil }
         // Google takes it for the main calendar, but gives that another id in its list.
-        guard text != "primary", let id = CalendarID(text) else {
-            error("must be the calendar's id at Google; for your main calendar that is your address", at: node)
+        guard text != "primary" || !isGoogle, let id = CalendarID(text) else {
+            error(isGoogle ? "must be the calendar's id at Google; for your main calendar that is your address" : "must be the calendar's id, as sign-in shows it", at: node)
             return nil
         }
         // Under two names a role for one of them would say less than is true.

@@ -144,7 +144,7 @@ package final class ScriptedCalDAV: HTTPHandler {
                 let calendars = state.files.keys.sorted().map { name in
                     let right = state.readOnly.contains(name) ? "<d:read/>" : "<d:write/>"
                     return response(Self.home + name + "/", """
-                        <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>\
+                        <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype><d:displayname>My \(name)</d:displayname>\
                         <d:current-user-privilege-set><d:privilege><d:read/></d:privilege><d:privilege>\(right)</d:privilege></d:current-user-privilege-set>\
                         <cal:supported-calendar-component-set><cal:comp name="VEVENT"/></cal:supported-calendar-component-set>
                         """)

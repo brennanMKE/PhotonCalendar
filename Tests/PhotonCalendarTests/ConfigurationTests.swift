@@ -48,6 +48,37 @@ private func problems(replacing old: String, with new: String) throws -> [String
         }
     }
 
+    private static let google = "\"google\": {"
+
+    /// The example with a CalDAV server in place of Google.
+    private func calDAV(_ fields: String, calendar: String = "home") throws -> ConfigurationCheck {
+        let start = try #require(example.firstRange(of: Self.google)), end = try #require(example[start.upperBound...].firstIndex(of: "}"))
+        let text = example.replacingCharacters(in: start.lowerBound...end, with: "\"caldav\": {\(fields)}")
+        return check(text.replacing("\"personal\": \"alex@example.com\"", with: "\"personal\": \"\(calendar)\""))
+    }
+
+    @Test func aCalDAVServer() throws {
+        let good = #""account": "alex@example.com", "server": "https://dav.example.com/dav/", "user": "alex""#
+        // A folder at a server can have this name.
+        for name in ["home", "primary"] { #expect(try calDAV(good, calendar: name).problems.isEmpty) }
+        let configuration = try #require(try calDAV(good).configuration)
+        guard case .calDAV(let account) = configuration.provider else { Issue.record("\(configuration.provider)"); return }
+        #expect(account.server.host.name == "dav.example.com" && account.user == "alex" && configuration.account.text.untrustedValue == "alex@example.com")
+        for (fields, message) in [
+            (good.replacing("https:", with: "http:"), "caldav.server: must be an address with https://"),
+            (good.replacing("https://", with: "https://alex:pssst@"), "caldav.server: must be an address with https://"),
+            (good.replacing("\"alex\"", with: "\"a:b\""), "caldav.user: can't have a colon"), (good.replacing(", \"user\": \"alex\"", with: ""), "often it is your address"),
+            (good + #", "password": "pssst""#, "don't belong in this file"),
+        ] {
+            let problems = try calDAV(fields).problems.map(\.description)
+            #expect(problems.contains { $0.hasPrefix("error: ") && $0.contains(message) } && !problems.joined().contains("pssst"), "\(problems)")
+        }
+        let both = check(example.replacing(Self.google, with: "\"caldav\": {\(good)}, " + Self.google)).problems.map(\.description)
+        #expect(both.contains { $0.contains("but not both") }, "\(both)")
+        let none = check("{\"version\": 1}").problems.map(\.description)
+        #expect(none.contains { $0.contains("either \"google\" or \"caldav\" is missing") })
+    }
+
     @Test(arguments: [
         ("\"version\": 1", "\"version\": 2", "reads version 1"),
         ("\"port\": 8090", "\"port\": 65536", "port: must be from 0 to 65535"),

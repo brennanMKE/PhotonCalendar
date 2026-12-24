@@ -16,7 +16,9 @@ package struct CheckReport: Sendable, Equatable {
         case missing
         /// What it lets PhotonCalendar do.
         case stored(Set<GoogleScope>)
-        case problem(LoginFileError)
+        /// For a CalDAV server. It lets PhotonCalendar do everything.
+        case password
+        case problem(String)
     }
 
     package init(_ check: ConfigurationCheck, login: Login) {
@@ -49,8 +51,16 @@ package struct CheckReport: Sendable, Equatable {
         private func quoted(_ text: String) -> String { ShownText.quoted(text) }
 
         mutating func explain(_ configuration: Configuration, _ login: Login) {
-            line("Google account \(quoted(configuration.google.account.text.untrustedValue))")
-            line("  The login may: \(configuration.scopes.sorted().map(Self.words).joined(separator: "; ")).")
+            let account = quoted(configuration.account.text.untrustedValue)
+            switch configuration.provider {
+            case .google:
+                line("Google account \(account)")
+                line("  The login may: \(configuration.scopes.sorted().map(Self.words).joined(separator: "; ")).")
+            case .calDAV(let login):
+                line("CalDAV account \(account), with the user name \(quoted(login.user))")
+                line("  The password is sent only to \(quoted(login.server.host.name)).")
+                line("  It lets PhotonCalendar do everything with your calendars. Only the roles limit agents.")
+            }
             switch login {
             case .missing: warn("Nobody has signed in yet.")
             case .problem(let problem): warn("\(problem).")
@@ -60,6 +70,7 @@ package struct CheckReport: Sendable, Equatable {
                 if !more.isEmpty {
                     warn("The login may do more than the roles need: \(more.sorted().map(Self.words).joined(separator: "; ")). Sign in again to narrow it.")
                 }
+            case .password: line("  You are signed in.")
             case .stored: warn("You are signed in, but the login may do less than the roles need. Sign in again.")
             }
             line("  Programs on this computer reach PhotonCalendar at port \(configuration.port == 0 ? "of its own choice" : "\(configuration.port)"). "
