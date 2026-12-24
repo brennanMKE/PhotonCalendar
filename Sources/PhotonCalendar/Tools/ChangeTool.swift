@@ -9,6 +9,7 @@ enum ChangeTool: String, CaseIterable {
     case addEvent = "add_event"
     case changeEvent = "change_event"
     case removeEvent = "remove_event"
+    case answerInvitation = "answer_invitation"
     case getChange = "get_change"
 
     static let instructions = " A change may need the owner's approval; the owner always approves what other people hear of. Then it isn't made yet: "
@@ -56,6 +57,12 @@ enum ChangeTool: String, CaseIterable {
                 Self.text("repeats", "A new rule as in RFC 5545, or \"never\". Not for one date."),
             ] + Self.parts + [Self.propose, Self.key]
         case .removeEvent: CalendarTool.event + [Self.scope, Self.propose, Self.key]
+        case .answerInvitation:
+            CalendarTool.event + [
+                Field("answer", [.init("type", "string"), .init("enum", ["yes", "maybe", "no"])], isRequired: true, "What the owner said. Never decide it yourself."),
+                Field("dates", [.init("type", "string"), .init("enum", ["this_one", "all"])], "Needed if the event repeats: which dates the answer is for."),
+                Self.key,
+            ]
         case .getChange: [Field("change", [.init("type", "string")], isRequired: true, "The \"change\" that another tool returned.")]
         }
     }
@@ -66,6 +73,8 @@ enum ChangeTool: String, CaseIterable {
         case .addEvent: ("Add an event", "Adds an event to a calendar.")
         case .changeEvent: ("Change an event", "Changes parts of an event. What isn't given stays as it is, but lists are replaced as a whole.")
         case .removeEvent: ("Remove an event", "Removes an event, or dates of one that repeats.")
+        case .answerInvitation:
+            ("Answer an invitation", "Answers an invitation of somebody else, who is told. The owner always has to approve it.")
         case .getChange: ("Look at a change", "Says what became of a change.")
         }
     }
@@ -98,6 +107,16 @@ enum ChangeTool: String, CaseIterable {
         var asProposal = self == .proposeEvent
         let name: CalendarName, work: ChangeCommand.Work
         switch self {
+        case .answerInvitation:
+            let (calendar, id, date) = try CalendarTool.event(arguments), answer: Guest.Answer
+            switch try arguments.text("answer") {
+            case "yes": answer = .accepted
+            case "maybe": answer = .tentative
+            case "no": answer = .declined
+            default: throw ArgumentProblem(text: "\"answer\" must be yes, maybe or no.")
+            }
+            name = calendar
+            work = .answer(id, key: date, answer, try Self.scope(arguments))
         case .changeEvent, .removeEvent:
             let (calendar, id, date) = try CalendarTool.event(arguments), scope = try Self.scope(arguments)
             name = calendar
@@ -279,6 +298,7 @@ extension PlannedChange.Problem {
         case .notComplete: Refusal.Answer.eventNotComplete.textForModel
         case .nothingChanges: "The event is like that already."
         case .repeatsOfOneDate: "One date can't repeat. For another rule, \"dates\" must be this_and_later or all."
+        case .answerForLaterDates: "An invitation can only be answered for this_one or for all."
         case .content(let problem): problem.textForModel
         case .repeats(.needsNewRule): "The rule doesn't fit the new day. Give \"repeats\" too."
         case .repeats: "The dates of this event can't be worked out like that."

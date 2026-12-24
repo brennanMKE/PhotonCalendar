@@ -39,6 +39,13 @@ private final class ScriptedWriter: CalendarWriter {
                         events.append(Self.event(target.event, new, calendar))
                     }
                 case .remove(let target, _): events.removeAll { $0.id == target.event }
+                case .answer(let target, _, _, let answer):
+                    guard let index = events.firstIndex(where: { $0.id == target.event }) else { continue }
+                    let old = events[index]
+                    let guests = old.guests.items.map { Guest(person: $0.person, answer: $0.isOwner ? answer : $0.answer, isOwner: $0.isOwner) }
+                    events[index] = Event(
+                        id: old.id, calendar: calendar, version: EventVersion("2")!, time: old.time, repetition: old.repetition, organizer: old.organizer,
+                        title: old.title?.text.untrustedValue, guests: LimitedList(guests, limit: 50))
                 }
             }
         }
@@ -187,6 +194,37 @@ private final class ChangeServer: Sendable {
             // The stand-up has guests, and a date that was moved.
             let standup = #"{"calendar":"work","event":"standup","date":"20270604T073000Z","key":"k3","dates":"this_and_later","title":"x"}"#
             #expect(try await server.json("change_event", standup)["status"] == "waiting_for_approval")
+        }
+    }
+
+    // MARK: Invitations
+
+    @Test func answering() async throws {
+        let server = try await ChangeServer(ToolServer.role([.read, .respond])), none = try await ChangeServer(ToolServer.role(Self.full))
+        func answer(_ event: String, _ answer: String = "yes", key: String = "a", more: String = "") -> String {
+            #"{"calendar":"work","event":"\#(event)","answer":"\#(answer)","key":"\#(key)"\#(more)}"#
+        }
+        try await none.run {
+            let refused = try await none.call("answer_invitation", answer("review"))
+            #expect(refused.isError)
+        }
+        try await server.run {
+            // No role can do it without the owner.
+            let reply = try await server.json("answer_invitation", answer("review"))
+            #expect(reply["status"] == "waiting_for_approval" && server.made == 0)
+            let item = try #require(server.desk.items().first)
+            try await server.desk.approve(OwnerProof(id: item.id, hash: item.change.hash))
+            _ = try await server.desk.make(item.id, through: server.writer)
+            #expect(server.event("review")?.guests.items.first(where: \.isOwner)?.answer == .accepted)
+            #expect(try await server.json("answer_invitation", answer("review"))["status"] == "done")
+            #expect(try await server.call("answer_invitation", answer("review", key: "b")).text.contains("like that already"))
+            // An invitation that the agent can't see, one's own event, and an answer that isn't one.
+            let hidden = try await server.call("answer_invitation", answer("offer", key: "c")), missing = try await server.call("answer_invitation", answer("nothing", key: "d"))
+            #expect(hidden.isError && hidden.text == missing.text)
+            let own = try await server.call("answer_invitation", answer("standup-1", key: "e", more: #","dates":"this_one""#))
+            #expect(own.isError)
+            #expect(try await server.call("answer_invitation", answer("review", "perhaps", key: "f")).text.contains("yes, maybe or no"))
+            #expect(server.made == 1)
         }
     }
 
@@ -367,7 +405,7 @@ private final class ChangeServer: Sendable {
         let server = try await ChangeServer(ToolServer.role())
         try await server.run {
             let response = try await server.tools.server.request("POST", "/calendar/mcp", headers: ToolServer.headers, body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
-            for name in ["list_calendars", "propose_event", "add_event", "change_event", "remove_event", "get_change"] { #expect(response.contains(#""name":"\#(name)""#)) }
+            for name in ["list_calendars", "propose_event", "add_event", "change_event", "remove_event", "answer_invitation", "get_change"] { #expect(response.contains(#""name":"\#(name)""#)) }
         }
     }
 }

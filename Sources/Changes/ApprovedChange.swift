@@ -26,6 +26,8 @@ package struct OwnerProof: ~Copyable, Sendable {
 /// steps can be taken only once.
 package struct ApprovedChange: ~Copyable, Sendable {
     package let calendar: CalendarID
+    /// Guests of single dates of a series who may be told. If a date has another guest by now, nothing may be sent.
+    package let otherPeople: Set<EmailAddress>
     private let steps: [PlannedChange.Step]
     private let permit: ChangePermit
     private let isAllowed: @Sendable () -> Bool
@@ -33,6 +35,7 @@ package struct ApprovedChange: ~Copyable, Sendable {
 
     init(_ change: PlannedChange, permit: consuming ChangePermit, isAllowed: @escaping @Sendable () -> Bool) {
         calendar = change.calendar
+        otherPeople = change.otherPeople
         steps = change.steps
         self.permit = permit
         self.isAllowed = isAllowed

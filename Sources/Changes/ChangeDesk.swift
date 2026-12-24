@@ -608,14 +608,14 @@ extension PlannedChange.Step {
     package var target: PlannedChange.Target? {
         switch self {
         case .add: nil
-        case .replace(let target, _, _), .remove(let target, _): target
+        case .replace(let target, _, _), .remove(let target, _), .answer(let target, _, _, _): target
         }
     }
 
     fileprivate var event: EventID {
         switch self {
         case .add(let id, _): id
-        case .replace(let target, _, _), .remove(let target, _): target.event
+        case .replace(let target, _, _), .remove(let target, _), .answer(let target, _, _, _): target.event
         }
     }
 }

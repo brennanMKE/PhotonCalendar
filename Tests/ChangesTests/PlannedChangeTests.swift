@@ -118,6 +118,50 @@ private func problem(_ body: () throws(PlannedChange.Problem) -> PlannedChange) 
     }
 
     /// What wasn't read completely is never written back.
+    // MARK: Invitations
+
+    private func invitation(_ rule: String? = nil, answer: Guest.Answer = .none, title: String = "Party") throws -> Event {
+        let time = time(1, 9), kim = Person(name: "Kim", address: "kim@example.com")
+        return Event(
+            id: EventID("i")!, calendar: calendar, version: EventVersion("v1")!, time: time, repetition: try rule.map { .series(try Repeats(lines: [$0], for: time)) } ?? .none,
+            organizer: .other(kim), title: title, place: "Lake",
+            guests: LimitedList([Guest(person: Person(name: nil, address: "alex@example.com"), answer: answer, isOwner: true), Guest(person: kim)], limit: 10))
+    }
+
+    @Test func answering() throws {
+        let single = ChangedEvent(date: EventDate(event: try invitation(), time: time(1, 9), key: nil))
+        let change = try PlannedChange.answering(single, .accepted, scope: nil)
+        guard case .answer(let target, let shown, .none, .accepted)? = change.steps.first, change.steps.count == 1 else { Issue.record("\(change.steps)"); return }
+        #expect(target == .init(event: EventID("i")!, version: EventVersion("v1")!, date: nil))
+        #expect(shown.title == "Party" && shown.place == "Lake" && shown.organizer == EmailAddress("kim@example.com"))
+        // The organizer hears of it.
+        #expect(change.people == [EmailAddress("kim@example.com")!])
+        let section = try #require(ChangeSummary(change).sections.first)
+        #expect(section.title == "Answer the invitation to this event")
+        #expect(section.rows.filter(\.isDifferent).map(\.part) == [.answer] && section.rows.last?.new?.untrustedValue == "yes")
+        #expect(section.rows.contains { $0.part == .organizer && $0.new?.untrustedValue == "kim@example.com" })
+        // Every difference gives another hash.
+        let other = ChangedEvent(date: EventDate(event: try invitation(title: "Other"), time: time(1, 9), key: nil))
+        let hashes = try Set([
+            change.hash, PlannedChange.answering(single, .declined, scope: nil).hash, PlannedChange.answering(single, .tentative, scope: nil).hash,
+            PlannedChange.answering(other, .accepted, scope: nil).hash,
+        ])
+        #expect(hashes.count == 4)
+        let answered = ChangedEvent(date: EventDate(event: try invitation(answer: .accepted), time: time(1, 9), key: nil))
+        #expect(problem { () throws(PlannedChange.Problem) in try .answering(answered, .accepted, scope: nil) } == .nothingChanges)
+    }
+
+    @Test func answeringASeries() throws {
+        let series = try invitation(weekly), second = date(series, time(8, 9))
+        #expect(problem { () throws(PlannedChange.Problem) in try .answering(second, .accepted, scope: nil) } == .scopeNeeded)
+        #expect(problem { () throws(PlannedChange.Problem) in try .answering(second, .accepted, scope: .thisAndLater) } == .answerForLaterDates)
+        guard case .answer(let all, let shown, _, _)? = try PlannedChange.answering(second, .accepted, scope: .all).steps.first,
+              case .answer(let one, let shownOne, _, _)? = try PlannedChange.answering(second, .accepted, scope: .thisOne).steps.first
+        else { Issue.record("No answer"); return }
+        #expect(all.date == nil && shown.repeats != nil && shown.time == time(1, 9))
+        #expect(one.date == OccurrenceKey(time(8, 9)) && shownOne.repeats == nil && shownOne.time == time(8, 9))
+    }
+
     @Test func incompleteEvents() throws {
         let nameless = Guest(person: Person(name: "Kim", address: nil))
         for broken in [

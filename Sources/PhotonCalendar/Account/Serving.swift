@@ -11,6 +11,10 @@ package struct Serving: Sendable {
     private let audit: AuditLog
     /// Nil if no agent may ask for changes.
     private let ledger: ChangeLedger?
+    /// For the owner. Nil too if no agent may ask for changes.
+    let desk: ChangeDesk?
+    let changer: CalendarChanger?
+    private let writer: GoogleWriter
 
     /// - Parameter report: gets a line when the audit log stops working, and when it works again.
     package init(_ account: Account, report: @escaping @Sendable (String) -> Void) async throws {
@@ -33,17 +37,25 @@ package struct Serving: Sendable {
         let reader = CalendarReader(setup: setup, source: source, now: account.now, roles: { roles[$0] }, record: record)
         let ledger = configuration.hasChanges ? folder.ledger : nil
         self.ledger = ledger
-        let changer = ledger.map { ledger in
-            let desk = ChangeDesk(ledger: ledger, log: audit, now: account.now) { submitter in
+        let writer = GoogleWriter(source)
+        self.writer = writer
+        let desk = ledger.map { ledger in
+            ChangeDesk(ledger: ledger, log: audit, now: account.now) { submitter in
                 let agent = Agent(id: AgentID(submitter.agent), tokenID: submitter.tokenID)
                 guard tokens.isValid(agent) else { return nil }
                 return roles[agent.id].map { ChangeAuthority(role: $0, known: setup.known) }
             }
-            return CalendarChanger(
-                setup: setup, source: source, writer: GoogleWriter(source), desk: desk, now: account.now, roles: { roles[$0] }, record: record)
         }
+        let changer = desk.map { desk in
+            CalendarChanger(
+                setup: setup, source: source, writer: writer, desk: desk, now: account.now, roles: { roles[$0] }, record: record)
+        }
+        (self.desk, self.changer) = (desk, changer)
         calendar = try PhotonCalendar(service: CalendarService(tokens: tokens, reader: reader, changer: changer))
     }
+
+    /// Makes a change that the owner approved.
+    func make(_ id: ChangeID) async throws -> ChangeDesk.Report? { try await desk?.make(id, through: writer) }
 
     /// Runs `body` while the audit log is written. It isn't called if the log can't be, or if the ledger of changes can't be used.
     package func whileRecording(_ body: () async throws -> Void) async throws {

@@ -171,13 +171,19 @@ private func request(_ number: Int, _ agent: String? = "helper", perHour: Int = 
         let base = Event(id: target.event, calendar: calendar, version: target.version, time: old.time, organizer: .owner, title: "x")
         var change = try PlannedChange.removing(ChangedEvent(date: EventDate(event: base, time: base.time, key: nil)), scope: nil)
         let steps: [PlannedChange.Step] = [.replace(target, old: old, new: whole), .remove(target, old: whole), .add(EventID("n")!, old)]
+            + [Guest.Answer.none, .accepted, .tentative, .declined].flatMap { answer in
+                [old.repeats, nil].map { repeats in
+                    .answer(target, .init(time: old.time, repeats: repeats, title: "T\"\n", place: "", organizer: repeats.flatMap { _ in EmailAddress("kim@example.com") }), old: answer, new: .none)
+                }
+            }
         change = PlannedChange(testing: calendar, .thisAndLater, steps)
         let permit = try await ledger.permit(for: PermitRequest(agent: nil, change: change, operation: ChangeOperation(id: hash(1), content: hash(2)), undoes: 7)), id = permit.id
         let reader = self.ledger()
         let record = try #require(try await reader.status().changes.first)
         #expect(record.steps == steps && record.outcome == nil && record.undoes == 7 && record.agent == nil && record.hash == change.hash && record.id == id)
-        try await permit.finish(.done, versions: [EventVersion("v2"), nil, EventVersion("v3")])
-        #expect(try await reader.status().changes.first?.versions == [EventVersion("v2"), nil, EventVersion("v3")])
+        let versions = [EventVersion("v2"), nil, EventVersion("v3")] + steps.dropFirst(3).map { _ in nil }
+        try await permit.finish(.done, versions: versions)
+        #expect(try await reader.status().changes.first?.versions == versions)
     }
 
     @Test func aFullDiskStopsChanges() async throws {

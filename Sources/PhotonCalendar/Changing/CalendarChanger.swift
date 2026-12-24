@@ -90,7 +90,7 @@ package struct CalendarChanger: Sendable {
     /// exactly what is put back, like a change of an agent.
     /// - Parameter number: of the change in the ledger.
     package func undo(_ number: Int) async throws(UndoProblem) -> (id: ChangeID, status: ChangeDesk.Status) {
-        let undo = try await desk.undo(of: number)
+        var undo = try await desk.undo(of: number)
         let calendar = undo.change.calendar
         guard let entry = setup.calendars.first(where: { $0.id == calendar }) else { throw .desk(.role(.calendarNotAllowed)) }
         let facts: CalendarFacts
@@ -98,17 +98,22 @@ package struct CalendarChanger: Sendable {
             guard let found = try await source.calendars().first(where: { $0.id == calendar }) else { throw .refused }
             facts = CalendarFacts(name: entry.name, isShared: found.isShared, isWritable: found.isWritable)
         } catch { throw .source(error) }
-        let submission = ChangeSubmission(undoing: undo, calendar: facts)
         do throws(DeskRefusal) {
-            if let status = try await desk.earlier(submission) { return status }
+            if let status = try await desk.earlier(ChangeSubmission(undoing: undo, calendar: facts)) { return status }
         } catch { throw .desk(error) }
+        var others: Set<EmailAddress> = []
         // All of them before the first step, so that it isn't left half done. The provider checks each again.
         for case let target? in undo.change.steps.map(\.target) {
-            let events: [Event]
-            do throws(SourceError) { events = try await source.event(target.event, in: calendar).events } catch { throw .source(error) }
-            guard let event = events.first(where: { $0.id == target.event }), event.version == target.version, event.status != .cancelled
+            let list: EventList
+            do throws(SourceError) { list = try await source.event(target.event, in: calendar) } catch { throw .source(error) }
+            guard let event = list.events.first(where: { $0.id == target.event }), event.version == target.version, event.status != .cancelled
             else { throw .changedMeanwhile }
+            guard case .series = event.repetition else { continue }
+            guard !list.isCut, let guests = PlannedChange.guests(of: list.events.filter { $0.id != event.id }) else { throw .notCertain }
+            others.formUnion(guests)
         }
+        undo = undo.telling(others)
+        let submission = ChangeSubmission(undoing: undo, calendar: facts)
         do throws(DeskRefusal) {
             let (id, status) = try await desk.submit(submission)
             guard status == .ready else { return (id, status) }
@@ -124,7 +129,11 @@ package struct CalendarChanger: Sendable {
         _ work: ChangeCommand.Work, in name: CalendarName, _ asProposal: Bool, _ operation: ChangeOperation, _ role: Role
     ) async throws(Problem) -> (PlannedChange, CalendarFacts) {
         // What is refused for every event, before the provider is asked. So the time it takes tells nothing.
-        let request: ChangeRequest = if case .add(let content) = work { .add(content) } else { .remove(nil) }
+        let request: ChangeRequest = switch work {
+        case .add(let content): .add(content)
+        case .change, .remove: .remove(nil)
+        case .answer: .answer(nil)
+        }
         let assumed = CalendarFacts(name: name, isShared: false, isWritable: true)
         if case .refused(let refusal) = role.decide(request, asProposal: asProposal, in: assumed, known: setup.known, now: now()), refusal != .notFound {
             throw .refused(refusal)
@@ -148,6 +157,9 @@ package struct CalendarChanger: Sendable {
         case .remove(let id, let key, let scope):
             let event = try await event(id, key, in: entry, forMore: scope == .all || scope == .thisAndLater, role)
             do throws(PlannedChange.Problem) { return (try .removing(event, scope: scope), facts) } catch { throw .impossible(error) }
+        case .answer(let id, let key, let answer, let scope):
+            let event = try await event(id, key, in: entry, forMore: scope == .all, role)
+            do throws(PlannedChange.Problem) { return (try .answering(event, answer, scope: scope), facts) } catch { throw .impossible(error) }
         }
     }
 
@@ -201,6 +213,7 @@ package struct CalendarChanger: Sendable {
         case .add: (.add, nil)
         case .change(let id, _, _, _, _): (.change, id)
         case .remove(let id, _, _): (.remove, id)
+        case .answer(let id, _, _, _): (.answer, id)
         }
         // A name that isn't in the configuration is only text of the agent.
         let isKnown = setup.calendars.contains { $0.name == name }

@@ -78,6 +78,12 @@ private struct Writer: CalendarWriter {
         #expect(id != EventID("e") && undo.change.sideEffects == [.comesBackAsNew])
         #expect(try await desk.undo(of: number) == undo)
 
+        let invitation = PlannedChange.Invitation(time: a.time, repeats: nil, title: "A", place: "", organizer: nil)
+        undo = try await desk.undo(of: try await made([.answer(target("i", "v1"), invitation, old: .none, new: .accepted)], key: "answer"))
+        #expect(undo.change.steps == [.answer(target("i", "v2"), invitation, old: .accepted, new: .none)])
+        // The organizer hears of it, also one without an address.
+        #expect(undo.change.undoNeedsApproval && undo.change.people.isEmpty && undo.change.sideEffects.isEmpty)
+
         // The later dates come back before the new event goes.
         undo = try await desk.undo(of: try await made([.replace(target("s", "v1"), old: series, new: shorter), .add(EventID("n")!, series)], .thisAndLater, versions: ["v2", "v3"], key: "4"))
         #expect(undo.change.steps == [.replace(target("s", "v2"), old: shorter, new: series), .remove(target("n", "v3"), old: series)])

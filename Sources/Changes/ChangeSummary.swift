@@ -8,6 +8,10 @@ package struct ChangeSummary: Sendable, Equatable {
     package enum Part: String, Sendable, Hashable, CaseIterable {
         case time = "When", repeats = "Repeats", title = "Title", place = "Place", notes = "Notes", guests = "Guests", visibility = "Visible to"
         case busy = "Shown as"
+        /// Only for an invitation.
+        case organizer = "From", answer = "Your answer"
+
+        fileprivate static let ofEvents: [Part] = [.time, .repeats, .title, .place, .notes, .guests, .visibility, .busy]
     }
 
     package struct Row: Sendable, Equatable {
@@ -37,6 +41,8 @@ package struct ChangeSummary: Sendable, Equatable {
             case .replace(let target, let old, let new):
                 Section(title: Self.title("Change", change.scope, target, endsEarlier: change.scope == .thisAndLater), rows: Self.rows(old, new))
             case .remove(let target, let old): Section(title: Self.title("Remove", change.scope, target, endsEarlier: false), rows: Self.rows(old, nil))
+            case .answer(_, let invitation, let old, let new):
+                Section(title: Self.title("Answer the invitation to", change.scope), rows: Self.rows(invitation, old, new))
             }
         }
         var warnings: [String] = []
@@ -50,10 +56,16 @@ package struct ChangeSummary: Sendable, Equatable {
             }
             warnings.append(words)
         }
+        if !change.otherPeople.isEmpty {
+            let people = change.otherPeople.map { Scripts.revealed($0.text.untrustedValue) }.sorted()
+            warnings.append("Guests of single dates may be told too: \(people.joined(separator: ", ")).")
+        }
         let news = change.steps.compactMap { step in
             switch step {
             case .add(_, let new), .replace(_, _, let new): new
             case .remove: nil
+            // It says nothing that the organizer didn't write.
+            case .answer: nil
             }
         }
         for (name, texts) in [("title", news.map(\.title)), ("place", news.map(\.place)), ("notes", news.map(\.notes))] {
@@ -72,7 +84,7 @@ package struct ChangeSummary: Sendable, Equatable {
         self.warnings = warnings
     }
 
-    private static func title(_ verb: String, _ scope: ChangeScope?, _ target: PlannedChange.Target, endsEarlier: Bool) -> String {
+    private static func title(_ verb: String, _ scope: ChangeScope?, _ target: PlannedChange.Target? = nil, endsEarlier: Bool = false) -> String {
         switch scope {
         case nil: "\(verb) this event"
         case .thisOne: "\(verb) only this date of an event that repeats"
@@ -83,11 +95,24 @@ package struct ChangeSummary: Sendable, Equatable {
     }
 
     private static func rows(_ old: EventContent?, _ new: EventContent?) -> [Row] {
-        Part.allCases.map { part in Row(part: part, old: old.map { Untrusted(words(part, $0)) }, new: new.map { Untrusted(words(part, $0)) }) }
+        Part.ofEvents.map { part in Row(part: part, old: old.map { Untrusted(words(part, $0)) }, new: new.map { Untrusted(words(part, $0)) }) }
     }
 
+    private static func rows(_ invitation: PlannedChange.Invitation, _ old: Guest.Answer, _ new: Guest.Answer) -> [Row] {
+        func words(_ answer: Guest.Answer) -> String {
+            switch answer { case .none: "none"; case .accepted: "yes"; case .tentative: "maybe"; case .declined: "no" }
+        }
+        let same: [(Part, String)] = [
+            (.time, Self.words(invitation.time)), (.repeats, invitation.repeats.map { Self.words($0, invitation.time) } ?? "no"),
+            (.title, shown(invitation.title, .one)), (.place, shown(invitation.place, .many)),
+            (.organizer, invitation.organizer.map { Scripts.revealed($0.text.untrustedValue) } ?? "unknown"),
+        ]
+        return same.map { Row(part: $0, old: Untrusted($1), new: Untrusted($1)) } + [Row(part: .answer, old: Untrusted(words(old)), new: Untrusted(words(new)))]
+    }
+
+    private static func shown(_ text: String, _ lines: EventText.Lines) -> String { text.isEmpty ? "nothing" : HiddenCharacters.reveal(text, lines: lines) }
+
     private static func words(_ part: Part, _ content: EventContent) -> String {
-        func shown(_ text: String, _ lines: EventText.Lines) -> String { text.isEmpty ? "nothing" : HiddenCharacters.reveal(text, lines: lines) }
         switch part {
         case .time: return words(content.time)
         case .repeats: return content.repeats.map { words($0, content.time) } ?? "no"
@@ -104,6 +129,8 @@ package struct ChangeSummary: Sendable, Equatable {
             case .onlyOwner: "only you"
             }
         case .busy: return content.isBusy ? "busy" : "free"
+        case .organizer: return "you"
+        case .answer: return "none"
         }
     }
 

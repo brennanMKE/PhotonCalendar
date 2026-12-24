@@ -37,6 +37,15 @@ package struct PlannedUndo: Sendable, Equatable {
         self.change = change
         self.operation = operation
     }
+
+    private init(_ number: Int, _ change: PlannedChange, _ operation: ChangeOperation) { (self.number, self.change, self.operation) = (number, change, operation) }
+
+    /// The same, but the owner is told of these people: guests of single dates of the series, whom the ledger doesn't know.
+    package func telling(_ people: Set<EmailAddress>) -> PlannedUndo {
+        let change = PlannedChange(
+            calendar: change.calendar, scope: change.scope, steps: change.steps, sideEffects: change.sideEffects, requests: [], otherPeople: people)
+        return PlannedUndo(number, change, operation)
+    }
 }
 
 extension PlannedChange {
@@ -56,6 +65,9 @@ extension PlannedChange {
             case .replace(let target, let old, let new):
                 guard let version else { continue }
                 steps.append(.replace(Target(event: target.event, version: version, date: target.date), old: new, new: old))
+            case .answer(let target, let invitation, let old, let new):
+                guard let version else { continue }
+                steps.append(.answer(Target(event: target.event, version: version, date: target.date), invitation, old: new, new: old))
             case .remove(_, let old):
                 // It never has a version. A provider doesn't take the old id again.
                 guard record.outcome == .done else { continue }
@@ -66,12 +78,15 @@ extension PlannedChange {
         }
         guard !steps.isEmpty else { return nil }
         if steps.count < old.count { effects.insert(.restUnknown) }
-        if record.scope == .all || record.scope == .thisAndLater || scope == .all { effects.insert(.datesChangedAlone) }
+        let isAnswer = if case .answer = old.first { true } else { false }
+        if !isAnswer, record.scope == .all || record.scope == .thisAndLater || scope == .all { effects.insert(.datesChangedAlone) }
         self.init(calendar: record.calendar, scope: scope, steps: steps, sideEffects: effects, requests: [])
     }
 
     /// Guests hear of it. Dates that were changed by themselves may have guests that the ledger doesn't know.
-    var undoNeedsApproval: Bool { !people.isEmpty || sideEffects.contains(.datesChangedAlone) }
+    var undoNeedsApproval: Bool {
+        !people.isEmpty || sideEffects.contains(.datesChangedAlone) || steps.contains { if case .answer = $0 { true } else { false } }
+    }
 }
 
 extension ChangeOperation {

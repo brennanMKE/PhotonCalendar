@@ -97,12 +97,7 @@ extension EventContent {
 
     init(stored value: JSONValue) throws(LedgerDamage) {
         let time = try EventTime(stored: try value.required("time")), word = try value.string("visibility")
-        let repeats = try value.optional("repeats") { list throws(LedgerDamage) in
-            guard case .array(let values) = list.content else { throw LedgerDamage() }
-            var lines: [String] = []
-            for value in values { lines.append(try value.asText) }
-            do { return try Repeats(lines: lines, for: time) } catch { throw LedgerDamage() }
-        }
+        let repeats = try Repeats.stored(in: value, time)
         let guests = try value.items("guests") { value throws(LedgerDamage) in
             Invitee(address: try required(EmailAddress(try value.string("address"))), isOptional: try value.bool("optional"))
         }
@@ -111,6 +106,40 @@ extension EventContent {
                 time: time, repeats: repeats, title: value.string("title"), place: value.string("place"), notes: value.string("notes"), guests: guests,
                 visibility: required(Self.words.first { $0.0 == word }?.1), isBusy: value.bool("busy"))
         } catch { throw LedgerDamage() }
+    }
+}
+
+extension Repeats {
+    static func stored(in value: JSONValue, _ time: EventTime) throws(LedgerDamage) -> Repeats? {
+        try value.optional("repeats") { list throws(LedgerDamage) in
+            guard case .array(let values) = list.content else { throw LedgerDamage() }
+            var lines: [String] = []
+            for value in values { lines.append(try value.asText) }
+            do { return try Repeats(lines: lines, for: time) } catch { throw LedgerDamage() }
+        }
+    }
+}
+
+extension PlannedChange.Invitation {
+    var stored: JSONOutput {
+        [
+            "time": time.stored, "repeats": .optional(repeats.map { .array($0.lines.map { .string($0) }) }), "title": .string(title), "place": .string(place),
+            "organizer": .optional(organizer.map { .string($0.text.untrustedValue) }),
+        ]
+    }
+
+    init(stored value: JSONValue) throws(LedgerDamage) {
+        let time = try EventTime(stored: try value.required("time"))
+        self.init(
+            time: time, repeats: try Repeats.stored(in: value, time), title: try value.string("title"), place: try value.string("place"),
+            organizer: try value.optional("organizer") { value throws(LedgerDamage) in try required(EmailAddress(try value.asText)) })
+    }
+}
+
+extension Guest.Answer {
+    var stored: String { switch self { case .none: "none"; case .accepted: "accepted"; case .tentative: "tentative"; case .declined: "declined" } }
+    init(stored text: String) throws(LedgerDamage) {
+        self = try required([Self.none, .accepted, .tentative, .declined].first { $0.stored == text })
     }
 }
 
@@ -132,6 +161,8 @@ extension PlannedChange.Step {
         case .add(let id, let new): ["kind": "add", "event": .string(id.value), "new": new.stored]
         case .replace(let target, let old, let new): ["kind": "replace", "target": target.stored, "old": old.stored, "new": new.stored]
         case .remove(let target, let old): ["kind": "remove", "target": target.stored, "old": old.stored]
+        case .answer(let target, let invitation, let old, let new):
+            ["kind": "answer", "target": target.stored, "invitation": invitation.stored, "old": .string(old.stored), "new": .string(new.stored)]
         }
     }
 
@@ -142,6 +173,10 @@ extension PlannedChange.Step {
         case "add": self = .add(try required(EventID(try value.string("event"))), try content("new"))
         case "replace": self = .replace(try target(), old: try content("old"), new: try content("new"))
         case "remove": self = .remove(try target(), old: try content("old"))
+        case "answer":
+            self = .answer(
+                try target(), try .init(stored: try value.required("invitation")), old: try .init(stored: try value.string("old")),
+                new: try .init(stored: try value.string("new")))
         default: throw LedgerDamage()
         }
     }

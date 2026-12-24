@@ -42,7 +42,7 @@ private func problems(replacing old: String, with new: String) throws -> [String
             with: "[\"availability\", \"read\", \"propose\", \"edit\", \"invite\", \"respond\"]")).configuration)
         #expect(all.scopes == [.calendarList, .freeBusy, .readEvents, .changeEvents] && all.hasChanges)
         #expect(!less.hasChanges)
-        for (action, changes) in [("propose", true), ("edit", true), ("invite", true), ("respond", false)] {
+        for (action, changes) in [("propose", true), ("edit", true), ("invite", true), ("respond", true)] {
             let one = try #require(check(example.replacing("[\"availability\", \"read\"]", with: "[\"read\", \"\(action)\"]")).configuration)
             #expect(one.scopes.contains(.changeEvents) == changes && one.hasChanges == changes, "\(action)")
         }

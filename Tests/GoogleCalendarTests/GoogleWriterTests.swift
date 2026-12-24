@@ -171,6 +171,40 @@ private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
         }
     }
 
+    /// The answer, and nothing else.
+    @Test func answering() async throws {
+        let kim = #"{"email":"kim@example.com"}"#
+        google.add(calendar: "alex@example.com", isMain: true, [json("party", 9, known.replacing(#""self":true,"responseStatus":"accepted""#, with: #""self":true,"responseStatus":"needsAction","comment":"c""#))])
+        google.edit("party", in: "alex@example.com", replacing: #""organizer":{"email":"alex@example.com","self":true}"#, with: #""organizer":\#(kim)"#)
+        try await run { maker in
+            let before = try #require(google.event("party", in: "alex@example.com"))
+            let change = try PlannedChange.answering(try await maker.event("party"), .tentative, scope: nil)
+            #expect(try await maker.make(change).outcome == .done)
+            #expect(changes.map(\.method) == ["PUT"] && changes[0].query.contains("sendUpdates=all") && changes[0].ifMatch != nil)
+            func members(_ json: String) throws -> [String: String] {
+                let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+                return try object.mapValues { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .fragmentsAllowed]), as: UTF8.self) }
+            }
+            let old = try members(before), new = try members(try #require(google.event("party", in: "alex@example.com")))
+            #expect(Set(old.keys) == Set(new.keys) && Set(old.keys.filter { old[$0] != new[$0] }) == ["etag", "attendees"])
+            #expect(new["attendees"] == old["attendees"]?.replacing(#""needsAction""#, with: #""tentative""#))
+            // Undone, there is no answer again.
+            #expect(try await maker.make(try await maker.undoing()).outcome == .done)
+            #expect(try members(try #require(google.event("party", in: "alex@example.com")))["attendees"] == old["attendees"])
+            // Lost before and after.
+            for (failure, outcome) in [(ScriptedGoogle.Failure.hangUp, ChangeOutcome.unknown), (.hangUpAfterwards, .done)] {
+                google.forgetSeen()
+                google.failChanges(failure)
+                let result = try await maker.make(try .answering(try await maker.event("party"), .declined, scope: nil))
+                #expect(result.outcome == outcome && changes.count == 1)
+            }
+            // The organizer changed it meanwhile, so the owner answers something else.
+            let late = try PlannedChange.answering(try await maker.event("party"), .accepted, scope: nil)
+            google.edit("party", in: "alex@example.com", title: "Another party")
+            #expect(try await maker.make(late) == WriteResult(.notDone, problem: .changedMeanwhile))
+        }
+    }
+
     // MARK: Somebody else was faster
 
     @Test func aChangeInBetweenIsNeverOverwritten() async throws {
@@ -244,6 +278,25 @@ private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
             google.edit("lunch", in: "alex@example.com", title: "By the owner")
             #expect(try await maker.make(undo) == WriteResult(.notDone, problem: .changedMeanwhile))
             #expect(try value("lunch").text("summary") == "By the owner")
+        }
+    }
+
+    /// A date of a series can get guests without the series getting a new version.
+    @Test func newGuestsOfASingleDate() async throws {
+        try await run { maker in
+            let series = try await maker.event("gym")
+            let plans = try [PlannedChange.changing(series, edits { $0.title = "Mine" }, scope: .all, newID: EventID("n")!), .removing(series, scope: .all)]
+            google.edit("gym_2", in: "alex@example.com", replacing: #""summary":"gym_2""#, with: #""summary":"gym_2","attendees":[{"email":"kim@example.com"}]"#)
+            #expect(try await maker.event("gym").date.event.version == series.date.event.version)
+            for plan in plans {
+                #expect(try await maker.make(plan) == WriteResult(.notDone, problem: .changedMeanwhile))
+            }
+            #expect(changes.isEmpty && google.told.isEmpty)
+            // Planned now, the owner sees who hears of it.
+            let new = try PlannedChange.changing(try await maker.event("gym"), edits { $0.title = "Mine" }, scope: .all, newID: EventID("n")!)
+            #expect(ChangeSummary(new).warnings.contains("Guests of single dates may be told too: kim@example.com."))
+            #expect(try await maker.make(new).outcome == .done)
+            #expect(google.told.map(\.people) == [["kim@example.com"]])
         }
     }
 

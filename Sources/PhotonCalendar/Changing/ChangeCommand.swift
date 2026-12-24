@@ -10,6 +10,7 @@ package struct ChangeCommand: Sendable {
         case add(EventContent)
         case change(EventID, key: OccurrenceKey?, EventEdits, NewTime, ChangeScope?)
         case remove(EventID, key: OccurrenceKey?, ChangeScope?)
+        case answer(EventID, key: OccurrenceKey?, Guest.Answer, ChangeScope?)
     }
 
     package enum Kind: Sendable {

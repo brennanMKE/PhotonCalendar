@@ -52,6 +52,8 @@ package struct PlannedChange: Sendable, Equatable {
         case nothingChanges
         /// Only a whole event can repeat, not one date of it.
         case repeatsOfOneDate
+        /// An invitation can be answered for one date or for all.
+        case answerForLaterDates
         case content(EventContent.Problem)
         case repeats(RepeatError)
     }
@@ -76,6 +78,26 @@ package struct PlannedChange: Sendable, Equatable {
         case add(EventID, EventContent)
         case replace(Target, old: EventContent, new: EventContent)
         case remove(Target, old: EventContent)
+        /// Only the owner's own answer. Nothing else in the event may change.
+        case answer(Target, Invitation, old: Guest.Answer, new: Guest.Answer)
+    }
+
+    /// What the owner has to know about an event to answer it. Somebody else wrote it.
+    package struct Invitation: Sendable, Equatable {
+        package let time: EventTime
+        package let repeats: Repeats?
+        package let title: String
+        package let place: String
+        /// Nil if the provider didn't say.
+        package let organizer: EmailAddress?
+
+        init(time: EventTime, repeats: Repeats?, title: String, place: String, organizer: EmailAddress?) {
+            self.time = time
+            self.repeats = repeats
+            self.title = title
+            self.place = place
+            self.organizer = organizer
+        }
     }
 
     package let calendar: CalendarID
@@ -88,8 +110,9 @@ package struct PlannedChange: Sendable, Equatable {
     package let hash: SIMD8<UInt32>
     /// What the role has to allow, each of them. Never empty for a change that an agent asked for.
     let requests: [ChangeRequest]
-    /// Guests of dates that were changed by themselves. They may hear of it too.
-    private let otherPeople: Set<EmailAddress>
+    /// Guests of dates that were changed by themselves. They may hear of it too. If there are more of them when the change is
+    /// made, it must not be made.
+    package let otherPeople: Set<EmailAddress>
 
     package enum SideEffect: Sendable, Hashable, CaseIterable {
         /// Dates that were changed one by one may get lost or stay as they are.
@@ -112,7 +135,7 @@ package struct PlannedChange: Sendable, Equatable {
         self.sideEffects = sideEffects
         self.requests = requests
         self.otherPeople = otherPeople
-        hash = ChangeHash.of(calendar, scope, steps)
+        hash = ChangeHash.of(calendar, scope, steps, otherPeople)
     }
 
     /// Any steps, for tests of what keeps them. No role allows it.
@@ -127,6 +150,7 @@ package struct PlannedChange: Sendable, Equatable {
             case .add(_, let new): people.formUnion(new.guests.map(\.address))
             case .replace(_, let old, let new): people.formUnion((old.guests + new.guests).map(\.address))
             case .remove(_, let old): people.formUnion(old.guests.map(\.address))
+            case .answer(_, let invitation, _, _): if let organizer = invitation.organizer { people.insert(organizer) }
             }
         }
     }
@@ -156,7 +180,7 @@ package struct PlannedChange: Sendable, Equatable {
             guard new != old else { throw .nothingChanges }
             return PlannedChange(
                 calendar: calendar, scope: .all, steps: [.replace(target, old: old, new: new)], sideEffects: [.datesChangedAlone],
-                requests: touched(event, master).map { .change($0, to: new, dates: old) }, otherPeople: otherPeople(event))
+                requests: touched(event, master).map { .change($0, to: new, dates: old) }, otherPeople: try otherPeople(event))
         }
         // The later dates as they were. Only what differs from that is a change.
         let later = try content(of: master, time: after.time, repeats: after.repeats)
@@ -168,7 +192,7 @@ package struct PlannedChange: Sendable, Equatable {
         let shorter = try content(of: master, time: before.time, repeats: before.repeats)
         return PlannedChange(
             calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: shorter), .add(id, new)], sideEffects: effects,
-            requests: touched(event, master).map { .change($0, to: new, dates: later) }, otherPeople: otherPeople(event))
+            requests: touched(event, master).map { .change($0, to: new, dates: later) }, otherPeople: try otherPeople(event))
     }
 
     package static func removing(_ event: ChangedEvent, scope: ChangeScope?) throws(Problem) -> PlannedChange {
@@ -179,7 +203,7 @@ package struct PlannedChange: Sendable, Equatable {
         }
         let (master, series, old) = try whole(event)
         let target = Target(event: master.id, version: master.version, date: nil)
-        let people = otherPeople(event)
+        let people = try otherPeople(event)
         guard scope == .thisAndLater, let (before, after) = try split(series, at: date.key) else {
             return PlannedChange(
                 calendar: calendar, scope: .all, steps: [.remove(target, old: old)], requests: touched(event, master).map { .remove($0, dates: old) },
@@ -190,6 +214,26 @@ package struct PlannedChange: Sendable, Equatable {
         return PlannedChange(
             calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: shorter)],
             requests: touched(event, master).map { .remove($0, dates: later) }, otherPeople: people)
+    }
+
+    /// Answers an invitation. Whether the owner is invited is for the role to decide.
+    package static func answering(_ event: ChangedEvent, _ answer: Guest.Answer, scope: ChangeScope?) throws(Problem) -> PlannedChange {
+        let scope = try checked(scope, event), date = event.date
+        guard scope != .thisAndLater else { throw .answerForLaterDates }
+        var answered = date.event, target = target(date), time = date.time, repeats: Repeats?, requests = [ChangeRequest.answer(date)]
+        if scope == .all {
+            guard let master = event.series, case .series(let all) = master.repetition, master.calendar == date.event.calendar else { throw .notComplete }
+            if case .changedDate(let id, _) = date.event.repetition, id != master.id { throw .notComplete }
+            (answered, target, time, repeats) = (master, Target(event: master.id, version: master.version, date: nil), master.time, all)
+            requests.append(.answer(EventDate(event: master, time: date.time, key: date.key)))
+        }
+        let old = answered.guests.items.first(where: \.isOwner)?.answer ?? .none
+        guard old != answer else { throw .nothingChanges }
+        let organizer: EmailAddress? = if case .other(let person) = answered.organizer { person.address } else { nil }
+        let invitation = Invitation(
+            time: time, repeats: repeats, title: answered.title?.text.untrustedValue ?? "", place: answered.place?.text.untrustedValue ?? "", organizer: organizer)
+        return PlannedChange(
+            calendar: date.event.calendar, scope: scope, steps: [.answer(target, invitation, old: old, new: answer)], requests: requests)
     }
 
     // MARK: Parts
@@ -229,11 +273,21 @@ package struct PlannedChange: Sendable, Equatable {
         return [date] + ([master] + others).map { EventDate(event: $0, time: date.time, key: date.key) }
     }
 
-    private static func otherPeople(_ event: ChangedEvent) -> Set<EmailAddress> {
+    /// Everybody but the owner who is a guest of one of these dates. Nil if not all of them are known.
+    package static func guests(of dates: [Event]) -> Set<EmailAddress>? {
         var people: Set<EmailAddress> = []
-        for date in event.changedDates ?? [] where date.status != .cancelled {
-            people.formUnion(date.guests.items.filter { !$0.isOwner }.compactMap(\.person.address))
+        for date in dates where date.status != .cancelled {
+            guard !date.guests.isCut else { return nil }
+            for guest in date.guests.items where !guest.isOwner {
+                guard let address = guest.person.address else { return nil }
+                people.insert(address)
+            }
         }
+        return people
+    }
+
+    private static func otherPeople(_ event: ChangedEvent) throws(Problem) -> Set<EmailAddress> {
+        guard let people = event.changedDates.flatMap(guests) else { throw .notComplete }
         return people
     }
 

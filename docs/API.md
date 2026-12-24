@@ -31,7 +31,7 @@ latest. **A change that began is finished all the same.** Ask for it with `get_c
 
 ## Tools that change events
 
-They are offered only if some role has `propose`, `edit` or `invite`. The trial with the invented calendar doesn't have them.
+They are offered only if some role has `propose`, `edit`, `invite` or `respond`. The trial with the invented calendar doesn't have them.
 
 | Tool | Needs | Does |
 |---|---|---|
@@ -39,11 +39,13 @@ They are offered only if some role has `propose`, `edit` or `invite`. The trial 
 | `add_event` | `edit` | Adds an event |
 | `change_event` | `edit`, or `propose` with `"propose": true` | Changes the parts that are given. Lists are replaced as a whole |
 | `remove_event` | `edit`, or `propose` with `"propose": true` | Removes an event, or dates of one |
+| `answer_invitation` | `respond` | Answers `yes`, `maybe` or `no`. Nothing else in the event changes. Always with the owner's approval |
 | `get_change` | | Says what became of an earlier call |
 
 - As soon as other people hear of it, a change needs `invite` instead, and always the owner's approval.
 - Changing and removing also need `read`, because the agent has to see the event.
 - If the event repeats, `dates` must say `this_one`, `this_and_later` or `all`. There is no default.
+  An invitation can't be answered for `this_and_later`.
 - **`key`** is a text that the agent makes up for each change. The same key with the same arguments never makes a second change, for
   7 days, also after a restart. The same key with other arguments is refused.
 - Without an offset or a `time_zone`, times are on the owner's clock. The last day of whole days is part of the event.

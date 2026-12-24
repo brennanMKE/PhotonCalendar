@@ -147,8 +147,7 @@ struct RoleWords {
         if !changes.isEmpty { limits.append("at most \(role.changesPerHour) changes in an hour") }
         if role.actions.contains(.invite) { limits.append("at most \(role.guestsPerEvent) guests for an event, and \(role.guestsPerDay) in a day") }
 
-        if !changes.isDisjoint(with: [.propose, .invite]) { risks.append("You can't approve changes yet, so whatever needs your approval waits until it expires.") }
-        if changes.contains(.respond) { risks.append("Invitations can't be answered yet.") }
+        if !changes.isDisjoint(with: [.propose, .invite, .respond]) { risks.append("You can't approve changes yet, so whatever needs your approval waits until it expires.") }
         if reads, role.actions.contains(.edit) {
             risks.append("It reads text that others wrote and can change events without asking you, so an invitation could talk it into a change.")
         }

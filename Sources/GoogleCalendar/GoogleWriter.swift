@@ -11,6 +11,8 @@ import JSON
 ///   event has another one by then. A new event has an id that is always the same for the same command.
 /// - **The whole event is sent back** as Google had it, with only the changed parts different. So what PhotonCalendar doesn't
 ///   know stays.
+/// - **Nobody hears of it whom the change doesn't name.** A single date of a series can get guests while a change of the series waits,
+///   and that doesn't give the series a new version. So the dates are looked at again right before.
 /// - **Guests always hear of it** (`sendUpdates=all`), because Google warns that events can get lost for some otherwise.
 package struct GoogleWriter: CalendarWriter {
     /// When to look for a change whose answer is missing, after the time before.
@@ -63,6 +65,7 @@ package struct GoogleWriter: CalendarWriter {
         case .replace(let target, let old, let new):
             guard let name = ProviderRequest.segment(target.event.value), target.date == nil else { throw .refused }
             guard let (stored, event) = try await source.stored(target.event, in: calendar), event.version == target.version else { return .not(.changedMeanwhile) }
+            guard try await hasNoNewGuests(event, change) else { return .not(.changedMeanwhile) }
             var request = ProviderRequest(.put, "\(events)/\(name)?\(tell)&conferenceDataVersion=1&supportsAttachments=true")
             request.ifMatch = target.version.value
             var kept = stored
@@ -73,10 +76,32 @@ package struct GoogleWriter: CalendarWriter {
             guard let name = ProviderRequest.segment(target.event.value), target.date == nil else { throw .refused }
             guard let (_, event) = try await source.stored(target.event, in: calendar), event.version == target.version, event.status != .cancelled
             else { return .not(.changedMeanwhile) }
+            guard try await hasNoNewGuests(event, change) else { return .not(.changedMeanwhile) }
             var request = ProviderRequest(.delete, "\(events)/\(name)?\(tell)")
             request.ifMatch = target.version.value
             return try await send(request, for: target.event, change) { event in event.map { $0.status == .cancelled } ?? true }
+        case .answer(let target, _, _, let new):
+            guard let name = ProviderRequest.segment(target.event.value), target.date == nil else { throw .refused }
+            guard let (stored, event) = try await source.stored(target.event, in: calendar), event.version == target.version, event.status != .cancelled
+            else { return .not(.changedMeanwhile) }
+            guard let guests = stored.list("attendees"), guests.contains(where: { $0.flag("self") == true }) else { throw .refused }
+            let word: JSONOutput = switch new { case .none: "needsAction"; case .accepted: "accepted"; case .tentative: "tentative"; case .declined: "declined" }
+            let answered = guests.map { $0.flag("self") == true ? JSONOutput.changed($0, [.init("responseStatus", word)]) : .read($0) }
+            var request = ProviderRequest(.put, "\(events)/\(name)?\(tell)&conferenceDataVersion=1&supportsAttachments=true")
+            request.ifMatch = target.version.value
+            request.body = JSONOutput.changed(stored, [.init("attendees", .array(answered))]).bytes
+            return try await send(request, for: target.event, change) { event in
+                event.map { $0.version != target.version && $0.guests.items.first(where: \.isOwner)?.answer == new } ?? false
+            }
         }
+    }
+
+    /// Whether the change names all guests of single dates of this event.
+    private nonisolated(nonsending) func hasNoNewGuests(_ event: Event, _ change: borrowing ApprovedChange) async throws(SourceError) -> Bool {
+        guard case .series = event.repetition else { return true }
+        let list = try await source.event(event.id, in: event.calendar)
+        guard !list.isCut, let guests = PlannedChange.guests(of: list.events.filter { $0.id != event.id }) else { throw .unreadable }
+        return guests.isSubset(of: change.otherPeople)
     }
 
     /// - Parameter isMade: whether the event, looked up later, shows that the change was made. It gets `nil` if there is none.

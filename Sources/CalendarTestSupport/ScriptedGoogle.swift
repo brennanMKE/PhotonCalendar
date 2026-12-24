@@ -47,6 +47,7 @@ package final class ScriptedGoogle: HTTPHandler {
         var seen: [Seen] = []
         var failures: [Failure] = []
         var changeFailures: [Failure] = []
+        var told: [Told] = []
         var lastVersion = 100
         var pageSize = 2
         var accessTokens: Set<String> = []
@@ -75,6 +76,14 @@ package final class ScriptedGoogle: HTTPHandler {
         }
     }
 
+    /// Somebody but the owner heard of a change that was carried out.
+    package struct Told: Sendable, Equatable {
+        package let event: String
+        package let people: Set<String>
+        package let query: String
+    }
+    package var told: [Told] { state.withLock { $0.told } }
+
     package func forgetFailures() { state.withLock { ($0.failures, $0.changeFailures) = ([], []) } }
     /// The next requests to the Calendar API fail like this, one after the other.
     package func fail(_ failures: Failure...) { state.withLock { $0.failures += failures } }
@@ -90,6 +99,12 @@ package final class ScriptedGoogle: HTTPHandler {
         state.withLock { state in
             guard let index = state.items[calendar]?.firstIndex(where: { $0.id == id }), let old = Self.value(state.items[calendar]![index].json) else { return }
             _ = Self.store(.changed(old, [.init("summary", .string(title))]), as: id, in: calendar, &state)
+        }
+    }
+    package func edit(_ id: String, in calendar: String, replacing text: String, with new: String) {
+        state.withLock { state in
+            guard let index = state.items[calendar]?.firstIndex(where: { $0.id == id }), let value = Self.value(state.items[calendar]![index].json.replacing(text, with: new)) else { return }
+            _ = Self.store(.read(value), as: id, in: calendar, &state)
         }
     }
     package func endAccessTokens() { state.withLock { $0.accessTokens = [] } }
@@ -201,6 +216,7 @@ package final class ScriptedGoogle: HTTPHandler {
                 let event = JSONOutput.changed(new, [
                     .init("status", "confirmed"), .init("iCalUID", .string(id + "@google.com")), .init("creator", owner), .init("organizer", owner),
                 ])
+                Self.tell(nil, new, id, in: parts[3], request.query, &state)
                 return Self.store(event, as: id, in: parts[3], &state) ?? Self.answer(400, "{}")
             case ("PUT", "calendars", 6), ("DELETE", "calendars", 6):
                 guard parts[4] == "events", let index = state.items[parts[3]]?.firstIndex(where: { $0.id == parts[5] }),
@@ -209,10 +225,12 @@ package final class ScriptedGoogle: HTTPHandler {
                 if let version = request.ifMatch, version != old.text("etag") { return Self.answer(412, #"{"error":{"code":412}}"#) }
                 if request.method == "DELETE" {
                     guard old.text("status") != "cancelled" else { return Self.answer(410, #"{"error":{"code":410}}"#) }
+                    Self.tell(old, nil, parts[5], in: parts[3], request.query, &state)
                     _ = Self.store(.changed(old, [.init("status", "cancelled")]), as: parts[5], in: parts[3], &state)
                     return Self.answer(204, "")
                 }
                 guard let new = Self.value(request.body) else { return Self.answer(400, "{}") }
+                Self.tell(old, new, parts[5], in: parts[3], request.query, &state)
                 return Self.store(.read(new), as: parts[5], in: parts[3], &state) ?? Self.answer(400, "{}")
             case ("POST", "freeBusy", 3):
                 let value = body.withReadableSpan { try? JSONReader.read($0).value }
@@ -229,6 +247,18 @@ package final class ScriptedGoogle: HTTPHandler {
             default: return missing
             }
         }
+    }
+
+    /// Writes down who hears of a change: the guests before and after, those of single dates, and whoever invited the owner.
+    private static func tell(_ old: JSONValue?, _ new: JSONValue?, _ id: String, in calendar: String, _ query: String, _ state: inout State) {
+        let dates = (state.items[calendar] ?? []).compactMap { value($0.json) }.filter { $0.text("recurringEventId") == id && $0.text("status") != "cancelled" }
+        var people: Set<String> = []
+        for event in [old, new].compactMap({ $0 }) + dates {
+            for person in (event.list("attendees") ?? []) + [event.member("organizer")].compactMap({ $0 }) where person.flag("self") != true {
+                people.insert(person.text("email") ?? "?")
+            }
+        }
+        if !people.isEmpty { state.told.append(Told(event: id, people: people, query: query)) }
     }
 
     /// Gives the event a new version. Nil if it isn't one.

@@ -49,7 +49,7 @@ Move the folder only as a whole.
 
 | Key | Value |
 |---|---|
-| `actions` | A list of `availability`, `read`, `propose`, `edit`, `invite` and `respond`. None includes another. `respond` does nothing yet |
+| `actions` | A list of `availability`, `read`, `propose`, `edit`, `invite` and `respond`. None includes another |
 | `calendars` | A list of names, or `"any"` |
 | `daysBack`, `daysAhead` | How far the role can see, counted from now |
 | `details` | A list of `notes`, `guests`, `meetingLinks` and `attachmentNames`. What isn't here is hidden |
@@ -67,7 +67,7 @@ photoncalendar serve ~/.photoncalendar
 ```
 
 - `sign-in` asks for your app's client secret, and shows the address of Google's page to open in a browser on the same
-  computer. It asks Google only for what the roles need, as `check` says it. It asks for permission to change events only if a role has `propose`, `edit` or `invite`.
+  computer. It asks Google only for what the roles need, as `check` says it. It asks for permission to change events only if a role has `propose`, `edit`, `invite` or `respond`.
 - The login must be for the `account` in the file. Any other is ended at once.
 - After you change what a role may do, `serve` says if you have to sign in again.
 - `sign-out` ends the login at Google and removes it from the folder.
@@ -79,7 +79,7 @@ photoncalendar serve ~/.photoncalendar
 photoncalendar create-ledger ~/.photoncalendar
 ```
 
-- Do this once, before a role has `propose`, `edit` or `invite`. The ledger counts changes for the limits and keeps the earlier
+- Do this once, before a role has `propose`, `edit`, `invite` or `respond`. The ledger counts changes for the limits and keeps the earlier
   versions. If it is missing or damaged, `serve` doesn't start. Don't delete it to get rid of an error: that also resets the limits.
 - **You can't approve changes yet** (#0028), so what needs your approval only waits until it expires. A role with `edit` changes events
   without guests at once.

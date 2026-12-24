@@ -47,7 +47,7 @@ package struct Configuration: Sendable, Equatable {
     package var setup: CalendarSetup { CalendarSetup(calendars: calendars, zone: zone, known: known) }
 
     /// Whether some agent may ask for changes. Otherwise nothing that changes events is even loaded.
-    package var hasChanges: Bool { agents.contains { !$0.role.actions.isDisjoint(with: [.propose, .edit, .invite]) } }
+    package var hasChanges: Bool { agents.contains { !$0.role.actions.isDisjoint(with: [.propose, .edit, .invite, .respond]) } }
 
     /// What the login needs so that all agents can do what their roles allow, and no more.
     package var scopes: Set<GoogleScope> {
