@@ -159,7 +159,8 @@ Automated tests use the invented calendar and scripted servers, never a real cal
 - **M3 Your own events.** Propose, add, move, remove, undo, limits.
 - **M4 Other people.** Invitations and answers, with approval.
   *Done when* no test finds a way to reach a guest without an approval of the exact event.
-- **M5 CalDAV.**
+- **M5 CalDAV.** iCalendar, a provider for CalDAV servers, and its configuration.
+  *Done when* the tests of M4 pass for CalDAV too.
 - **M6 Release.** Linux, packages, install guide.
 
 ## 10. Decisions
@@ -213,7 +214,9 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **CalDAV event ids are hashes of the files' names,** because whoever invites the owner can choose such a name.
 - **CalDAV keeps no copy either,** so its sync (RFC 6578) isn't used. An object that can't be read is left out, and the list says that it isn't complete.
 - **A CalDAV server tells the guests of everything that is different** in an object. PhotonCalendar works that out before it sends anything, and
-  refuses if the approval doesn't name all of them.
+  refuses if the approval doesn't name all of them. If a date with guests of its own is removed, the guests of the series are named too.
+- **Guests need a server that tells them.** If a CalDAV server doesn't say that it sends invitations by itself (RFC 6638), changes that name other
+  people are refused. PhotonCalendar sends no email.
 - **iCalendar is changed line by line.** Only what is different is written anew, so what PhotonCalendar doesn't know stays. Zones that aren't
   in the IANA database are worked out from the object itself, but a series in one can't be, and is reported as unreadable.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.

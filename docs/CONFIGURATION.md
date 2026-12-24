@@ -95,7 +95,8 @@ photoncalendar serve ~/.photoncalendar
 - The password is kept in the file `caldav-login`, together with the server it is for. It isn't sent anywhere else, also if you change
   the configuration. The only exception is iCloud, which keeps calendars at hosts such as `p42-caldav.icloud.com`.
 - `sign-out` removes the password from the folder. Take it away at your provider too.
-- Your server sends invitations by itself when an event with guests is saved, so that always needs your approval.
+- Your server sends invitations by itself when an event with guests is saved, so that always needs your approval. If it doesn't do that,
+  agents can't invite anybody or answer invitations.
 
 ## Letting agents change events
 

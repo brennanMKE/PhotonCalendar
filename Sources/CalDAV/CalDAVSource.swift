@@ -24,7 +24,7 @@ package struct CalDAVLogin: Sendable {
 
 /// Reads calendars at a CalDAV server (RFC 4791).
 ///
-/// **This type only sends requests that read:** `PROPFIND` and `REPORT`. ``CalDAVWriter`` sends the others.
+/// **This type only sends requests that read:** `PROPFIND`, `REPORT` and `OPTIONS`. ``CalDAVWriter`` sends the others.
 ///
 /// - The login goes only to the server that the owner named: see ``CalDAVServer/place(_:)``.
 /// - An event's id says nothing that somebody else could have written: see ``CalDAVNames``.
@@ -48,6 +48,8 @@ package final class CalDAVSource: CalendarSource {
         var account: Account?
         /// Names of files that ids were made of. Whatever is missing is looked up.
         var names: [CalendarID: [EventID: String]] = [:]
+        /// Calendars whose server tells guests by itself.
+        var telling: Set<CalendarID> = []
     }
     private let state = Mutex(State())
 
@@ -117,6 +119,23 @@ package final class CalDAVSource: CalendarSource {
         let home = try await account().home
         guard let path = home.path.file(calendar.value) else { throw .refused }
         return CalDAVPlace(host: home.host, path: DAVPath(parts: path.parts, isFolder: true))
+    }
+
+    /// Whether the server sends invitations and answers by itself (RFC 6638 section 2). PhotonCalendar can't do it.
+    func tellsGuests(in calendar: CalendarID) async throws(SourceError) -> Bool {
+        if state.withLock({ $0.telling.contains(calendar) }) { return true }
+        let folder = try await folder(of: calendar)
+        var request = ProviderRequest(.options, folder.path.target, onlyAsks: true)
+        (request.token, request.scheme) = (login.secret, "Basic")
+        let answer = try await questions.ask(request, to: folder.host)
+        switch answer.status {
+        case 200, 204: break
+        case 401: throw .loginRefused
+        default: throw .refused
+        }
+        guard answer.abilities.contains("calendar-auto-schedule") else { return false }
+        state.withLock { _ = $0.telling.insert(calendar) }
+        return true
     }
 
     // MARK: Reading events

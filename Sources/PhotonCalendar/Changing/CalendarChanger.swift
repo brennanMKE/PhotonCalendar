@@ -155,7 +155,8 @@ package struct CalendarChanger: Sendable {
                 return (try .changing(event, edits, scope: scope, newID: operation.newEventID), facts)
             } catch { throw .impossible(error) }
         case .remove(let id, let key, let scope):
-            let event = try await event(id, key, in: entry, forMore: scope == .all || scope == .thisAndLater, role)
+            // If a date that was changed by itself goes, the series changes too, and with it maybe what its guests hear.
+            let event = try await event(id, key, in: entry, forMore: scope == .all || scope == .thisAndLater, orForChangedDate: true, role)
             do throws(PlannedChange.Problem) { return (try .removing(event, scope: scope), facts) } catch { throw .impossible(error) }
         case .answer(let id, let key, let answer, let scope):
             let event = try await event(id, key, in: entry, forMore: scope == .all, role)
@@ -164,9 +165,11 @@ package struct CalendarChanger: Sendable {
     }
 
     /// The event, if the role can see it.
-    /// - Parameter forMore: whether the change is for more than one date, so that the series is needed too.
+    /// - Parameters:
+    ///   - forMore: whether the change is for more than one date, so that the series is needed too.
+    ///   - orForChangedDate: whether it is needed too if the date was changed by itself.
     private func event(
-        _ id: EventID, _ key: OccurrenceKey?, in entry: CalendarSetup.Entry, forMore: Bool, _ role: Role
+        _ id: EventID, _ key: OccurrenceKey?, in entry: CalendarSetup.Entry, forMore: Bool, orForChangedDate: Bool = false, _ role: Role
     ) async throws(Problem) -> ChangedEvent {
         var list = try await ask { () async throws(SourceError) in try await source.event(id, in: entry.id) }
         let date: EventDate?
@@ -183,7 +186,8 @@ package struct CalendarChanger: Sendable {
         case .failure(let refusal): throw .refused(refusal)
         }
         guard let date else { throw .refused(.notFound) }
-        guard forMore else { return ChangedEvent(date: date) }
+        let isChangedDate = if case .changedDate = date.event.repetition { true } else { false }
+        guard forMore || (orForChangedDate && isChangedDate) else { return ChangedEvent(date: date) }
 
         let seriesID: EventID
         switch date.event.repetition {

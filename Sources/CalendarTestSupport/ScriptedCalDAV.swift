@@ -15,7 +15,7 @@ package final class ScriptedCalDAV: HTTPHandler {
         package let path: String
         package let headers: [String: String]
         package let body: String
-        package var isReading: Bool { method == "PROPFIND" || method == "REPORT" }
+        package var isReading: Bool { ["PROPFIND", "REPORT", "OPTIONS"].contains(method) }
     }
 
     package enum Failure: Sendable {
@@ -52,6 +52,7 @@ package final class ScriptedCalDAV: HTTPHandler {
         var isLoginValid = true
         /// Says that there is more.
         var isCut = false
+        var tellsGuests = true
     }
     private let state = Mutex(State())
     package init() {}
@@ -86,6 +87,7 @@ package final class ScriptedCalDAV: HTTPHandler {
     package func setAddresses(_ addresses: [String]) { state.withLock { $0.addresses = addresses } }
     package func giveNoVersions() { state.withLock { $0.givesVersions = false } }
     package func endLogin() { state.withLock { $0.isLoginValid = false } }
+    package func tellNobody() { state.withLock { $0.tellsGuests = false } }
     package func cutLists() { state.withLock { $0.isCut = true } }
 
     // MARK: Answering
@@ -94,7 +96,7 @@ package final class ScriptedCalDAV: HTTPHandler {
         var headers: [String: String] = [:]
         for index in 0..<request.headers.count { headers[request.headers.nameString(at: index).lowercased()] = request.headers.valueString(at: index) }
         let received = try await request.body.collect(upTo: 1 << 21)
-        let method = switch request.method { case .get: "GET"; case .put: "PUT"; case .delete: "DELETE"; case .other(let token): "\(token)"; default: "?" }
+        let method = switch request.method { case .get: "GET"; case .put: "PUT"; case .delete: "DELETE"; case .options: "OPTIONS"; case .other(let token): "\(token)"; default: "?" }
         let seen = Seen(host: headers["host"] ?? "", method: method, path: request.string(of: request.path), headers: headers, body: received.readableView.string(in: received))
         let failure = state.withLock { state -> Failure? in
             state.seen.append(seen)
@@ -168,6 +170,11 @@ package final class ScriptedCalDAV: HTTPHandler {
                 return response(request.path + Self.encoded(name), "<d:getetag>\(file.version)</d:getetag>" + (isWhole ? "<cal:calendar-data>\(Self.escaped(file.text))</cal:calendar-data>" : ""))
             }
             switch request.method {
+            case "OPTIONS":
+                var response = Self.answer(200)
+                response.headers.append(name: "DAV", value: "1, 3, access-control")
+                response.headers.append(name: "DAV", value: "calendar-access" + (state.tellsGuests ? ", Calendar-Auto-Schedule" : ""))
+                return response
             case "PROPFIND" where parts[1].isEmpty:
                 return list([response(request.path, "<d:getetag/>")] + files.keys.sorted().map(item))
             case "REPORT" where request.body.contains("calendar-query"):

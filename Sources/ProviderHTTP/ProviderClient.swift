@@ -83,6 +83,8 @@ package struct ProviderAnswer: Sendable {
     package var retryAfter: Int?
     /// The `ETag`.
     package var version: String?
+    /// What a WebDAV server can do, in small letters, from the header `DAV`.
+    package var abilities: Set<String> = []
     package let body: ByteBuffer
 }
 
@@ -205,7 +207,7 @@ package final class ProviderClient: ProviderConnection {
             } else {
                 response = try await client.send(message)
             }
-            return .success(ProviderAnswer(status: Int(response.status.code), retryAfter: retryAfter(response.headers), version: value("etag", in: response.headers), body: response.body))
+            return .success(ProviderAnswer(status: Int(response.status.code), retryAfter: retryAfter(response.headers), version: value("etag", in: response.headers), abilities: abilities(response.headers), body: response.body))
         } catch let error as HTTPClientError {
             return switch error {
             case .responseTooLarge, .malformedResponse: .failure(.unreadable)
@@ -237,6 +239,14 @@ package final class ProviderClient: ProviderConnection {
     private static func retryAfter(_ headers: HTTPFields) -> Int? {
         // It can also be a date. Then the usual pause has to do.
         value("retry-after", in: headers).flatMap { Int($0) }.flatMap { $0 >= 0 ? min($0, 86_400) : nil }
+    }
+
+    private static func abilities(_ headers: HTTPFields) -> Set<String> {
+        var words: Set<String> = []
+        for index in 0..<headers.count where headers.nameString(at: index).lowercased() == "dav" {
+            for word in headers.valueString(at: index).lowercased().split(separator: ",").prefix(100) { words.insert(String(word.filter { $0 != " " })) }
+        }
+        return words
     }
 
     private static func value(_ name: String, in headers: HTTPFields) -> String? {

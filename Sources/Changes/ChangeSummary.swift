@@ -58,7 +58,7 @@ package struct ChangeSummary: Sendable, Equatable {
         }
         if !change.otherPeople.isEmpty {
             let people = change.otherPeople.map { Scripts.revealed($0.text.untrustedValue) }.sorted()
-            warnings.append("Guests of single dates may be told too: \(people.joined(separator: ", ")).")
+            warnings.append("Guests of other dates may be told too: \(people.joined(separator: ", ")).")
         }
         let news = change.steps.compactMap { step in
             switch step {

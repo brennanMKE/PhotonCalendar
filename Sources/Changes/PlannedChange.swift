@@ -120,7 +120,7 @@ package struct PlannedChange: Sendable, Equatable {
     package let hash: SIMD8<UInt32>
     /// What the role has to allow, each of them. Never empty for a change that an agent asked for.
     let requests: [ChangeRequest]
-    /// Guests of dates that were changed by themselves. They may hear of it too. If there are more of them when the change is
+    /// Guests of other dates of the series than those in the steps. They may hear of it too. If there are more of them when the change is
     /// made, it must not be made.
     package let otherPeople: Set<EmailAddress>
 
@@ -202,7 +202,14 @@ package struct PlannedChange: Sendable, Equatable {
         let date = event.date, calendar = date.event.calendar
         guard let scope = try checked(scope, event), scope != .thisOne else {
             let old = try content(of: date.event, time: date.time, repeats: nil)
-            return PlannedChange(calendar: calendar, scope: scope, steps: [.remove(target(date), old: old)], requests: [.remove(date)])
+            // A CalDAV server tells the guests of the series too, because the series is different without this date.
+            var requests = [ChangeRequest.remove(date)], people: Set<EmailAddress> = []
+            if case .changedDate(let id, _) = date.event.repetition, let master = event.series, master.id == id {
+                guard let guests = guests(of: [master]) else { throw .notComplete }
+                people = guests.subtracting(old.guests.map(\.address))
+                if !people.isEmpty { requests.append(.remove(EventDate(event: master, time: date.time, key: date.key))) }
+            }
+            return PlannedChange(calendar: calendar, scope: scope, steps: [.remove(target(date), old: old)], requests: requests, otherPeople: people)
         }
         let (master, series, old) = try whole(event)
         let target = Target(event: master.id, version: master.version, date: nil)

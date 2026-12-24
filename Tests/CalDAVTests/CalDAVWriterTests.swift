@@ -215,13 +215,34 @@ private let title = edits { $0.title = "New" }
         server.put("team.ics", in: "home", lines(2, "Team", "RRULE:FREQ=DAILY;COUNT=5\n\(guest)robin@example.com"), lines(27, "Two", "\(line("RECURRENCE-ID", 26))\n\(guest)kim@example.com"))
         try await run { maker in
             // Without this date the series is different too, and the guests of the series would hear of it.
-            let removed = try await maker.remove("team", date: 26, scope: .thisOne)
-            #expect(removed == WriteResult(.notDone, problem: .source(.refused)))
+            let event = try await maker.event("team", date: 26), change = try PlannedChange.removing(event, scope: .thisOne)
+            #expect(change.otherPeople == [robin] && change.requests.count == 2)
+            // If the series wasn't known, or got its guest later, nobody hears of it.
+            let unknown = try await maker.make(.removing(ChangedEvent(date: event.date), scope: .thisOne))
+            #expect(unknown == WriteResult(.notDone, problem: .source(.refused)))
             #expect(changes.isEmpty && server.told.isEmpty)
             #expect(try await maker.change("team", date: 26, title, scope: .thisOne).outcome == .done)
             #expect(server.told == [.init(file: "team.ics", people: ["kim@example.com"])])
             #expect(try await maker.remove("team", scope: .all).outcome == .done)
             #expect(server.told.last?.people == ["kim@example.com", "robin@example.com"])
+            #expect(server.told.count == 2)
+        }
+        server.put("team.ics", in: "home", lines(2, "Team", "RRULE:FREQ=DAILY;COUNT=5\n\(guest)robin@example.com"), lines(27, "Two", "\(line("RECURRENCE-ID", 26))\n\(guest)kim@example.com"))
+        try await run { maker in
+            let removed = try await maker.remove("team", date: 26, scope: .thisOne)
+            #expect(removed.outcome == .done && server.told.last?.people == ["kim@example.com", "robin@example.com"])
+        }
+    }
+
+    /// Guests would never hear of it there, but the owner approved that they do.
+    @Test func serversThatTellNobody() async throws {
+        server.tellNobody()
+        try await run { maker in
+            let refused = WriteResult(.notDone, problem: .source(.refused)), added = try await maker.make(new(guests: [kim]))
+            #expect(added == refused)
+            #expect(try await maker.change("meeting", title, scope: nil) == refused)
+            #expect(try await maker.answer("invitation", .accepted, scope: .all) == refused && changes.isEmpty)
+            #expect(try await maker.make(new()).outcome == .done)
         }
     }
 }

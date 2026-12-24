@@ -294,7 +294,7 @@ private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
             #expect(changes.isEmpty && google.told.isEmpty)
             // Planned now, the owner sees who hears of it.
             let new = try PlannedChange.changing(try await maker.event("gym"), edits { $0.title = "Mine" }, scope: .all, newID: EventID("n")!)
-            #expect(ChangeSummary(new).warnings.contains("Guests of single dates may be told too: kim@example.com."))
+            #expect(ChangeSummary(new).warnings.contains("Guests of other dates may be told too: kim@example.com."))
             #expect(try await maker.make(new).outcome == .done)
             #expect(google.told.map(\.people) == [["kim@example.com"]])
         }

@@ -11,12 +11,12 @@ import Policy
 import Testing
 import ProviderHTTP
 
+@testable import CalDAV
 @testable import Changes
 @testable import GoogleCalendar
 @testable import PhotonCalendar
 
 private let now = Instant(secondsSince1970: 1_811_900_000)
-private let main = "alex@example.com"
 private let agentKey = AgentToken.random()
 
 /// Doesn't wait.
@@ -29,7 +29,7 @@ private struct ImpatientClock: Clock {
 
 /// The proof that ends milestone M4: nobody but the owner hears of a change that the owner didn't approve exactly like that.
 ///
-/// The whole program runs against a scripted Google that writes down whom it tells. Agents have a role with everything.
+/// The whole program runs against a scripted Google, and a scripted CalDAV server, that write down whom they tell. Agents have a role with everything.
 @Suite(.timeLimit(.minutes(1))) struct GuestTests {
     private struct Random: RandomNumberGenerator {
         var state: UInt64
@@ -44,28 +44,10 @@ private struct ImpatientClock: Clock {
 
     private struct Approval { let events: [String], people: Set<String> }
 
-    private static func item(_ id: String, _ hours: Int, _ more: String = "", organizer: String = #"{"email":"alex@example.com","self":true}"#) -> ScriptedGoogle.Item {
-        let start = Instant(secondsSince1970: now.secondsSince1970 + hours * 3600), end = Instant(secondsSince1970: start.secondsSince1970 + 3600)
-        func point(_ time: Instant) -> String { #"{"dateTime":"\#(InternetTime.text(time, in: .utc)!)","timeZone":"UTC"}"# }
-        return .init(id: id, start: start, end: end, json:
-            #"{"id":"\#(id)","etag":"\"1\"","iCalUID":"\#(id.prefix { $0 != "_" })@google.com","status":"confirmed","summary":"\#(id)","creator":\#(organizer),"organizer":\#(organizer),"start":\#(point(start)),"end":\#(point(end))\#(more)}"#)
-    }
-
-    private static func calendar() -> ScriptedGoogle {
-        let google = ScriptedGoogle(), original = InternetTime.text(Instant(secondsSince1970: now.secondsSince1970 + 26 * 3600), in: .utc)!
-        google.add(calendar: main, isMain: true, [
-            item("lunch", 5), item("walk", 7), item("meeting", 10, #","attendees":[{"email":"kim@example.com"},{"email":"sam@example.com"}]"#),
-            item("gym", 2, #","recurrence":["RRULE:FREQ=DAILY;COUNT=5"]"#),
-            item("gym_2", 27, #","recurringEventId":"gym","originalStartTime":{"dateTime":"\#(original)"}"#),
-            item("party", 30, #","attendees":[{"email":"alex@example.com","self":true,"responseStatus":"needsAction"},{"email":"kim@example.com"}]"#, organizer: #"{"email":"kim@example.com"}"#),
-        ])
-        return google
-    }
-
-    private static func configuration() throws -> Configuration {
+    private static func configuration(_ world: some GuestWorld) throws -> Configuration {
         let text = """
-            {"version": 1, "port": 0, "timeZone": "Europe/Berlin", "google": {"account": "alex@example.com", "appID": "app-1"},
-             "calendars": {"personal": "alex@example.com"}, "knownPeople": ["kim@example.com"],
+            {"version": 1, "port": 0, "timeZone": "Europe/Berlin", \(world.provider),
+             "calendars": {"personal": "\(world.calendar)"}, "knownPeople": ["kim@example.com"],
              "roles": {"all": {"actions": ["availability", "read", "propose", "edit", "invite", "respond"], "calendars": ["personal"], "daysBack": 365, "daysAhead": 365,
                                "details": ["notes", "guests", "meetingLinks", "attachmentNames"], "privateEvents": true, "unknownOrganizers": true,
                                "changesPerHour": 200, "guestsPerEvent": 50, "guestsPerDay": 100}},
@@ -74,15 +56,15 @@ private struct ImpatientClock: Clock {
         return try #require(Configuration.check(Array(text.utf8)).configuration)
     }
 
-    /// A folder, and a client that takes the scripted Google for the real one. `serve` starts PhotonCalendar anew.
-    private func run(_ google: ScriptedGoogle, _ body: (_ serve: () async throws -> Serving) async throws -> Void) async throws {
+    /// A folder, and a client that takes the scripted provider for the real one. `serve` starts PhotonCalendar anew.
+    private func run(_ world: some GuestWorld, _ body: (_ serve: () async throws -> Serving) async throws -> Void) async throws {
         let path = FileManager.default.temporaryDirectory.path + "/guests-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(atPath: path) }
-        let folder = OwnFolder(path), configuration = try Self.configuration()
-        try folder.logins.store(GoogleLogin(account: main, app: GoogleApp(id: "app-1", secret: "s")!, scopes: configuration.scopes, refreshToken: Secret("refresh-1")!))
+        let folder = OwnFolder(path), configuration = try Self.configuration(world)
+        try world.signIn(folder, configuration)
         try await folder.createLedger()
-        let server = Server(listeners: [try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: 0))], protocols: [HTTP1()], handler: google)
+        let server = Server(listeners: [try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: 0))], protocols: [HTTP1()], handler: world.handler)
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { try await server.run() }
             defer { group.cancelAll() }
@@ -96,6 +78,11 @@ private struct ImpatientClock: Clock {
         }
     }
 
+    /// - Parameter arguments: with the names of events, such as `lunch`, in place of their ids.
+    private static func translated(_ arguments: String, _ world: some GuestWorld) -> String {
+        ["lunch", "walk", "meeting", "gym", "gym_2", "party"].reduce(arguments) { $0.replacing("\"event\":\"\($1)\"", with: "\"event\":\"\(world.id($1))\"") }
+    }
+
     private func call(_ serving: Serving, _ tool: ChangeTool, _ arguments: String) async throws -> ChangeReply {
         let value = try ByteBuffer(bytes: arguments.utf8).withReadableSpan { try JSONReader.read($0).value }
         let command = try tool.command(value, from: "helper", in: Zone("Europe/Berlin")!)
@@ -105,37 +92,37 @@ private struct ImpatientClock: Clock {
     // MARK: One after the other
 
     /// Every tool, on every event with guests: nothing arrives before the approval, and then exactly what was approved.
-    @Test func nothingWithoutApproval() async throws {
-        let google = Self.calendar()
-        try await run(google) { serve in
+    @Test(arguments: Provider.allCases) func nothingWithoutApproval(provider: Provider) async throws { try await nothingWithoutApproval(provider.world()) }
+    private func nothingWithoutApproval(_ world: some GuestWorld) async throws {
+        try await run(world) { serve in
             let serving = try await serve()
             try await serving.whileRecording {
                 let calls: [(ChangeTool, String)] = [
                     (.addEvent, #""title":"New","start":"2027-06-04","end":"2027-06-04","guests":["robin@example.com"]"#),
                     (.addEvent, #""title":"New","start":"2027-06-04","end":"2027-06-04","guests":["robin@example.com"],"repeats":"FREQ=DAILY;COUNT=2""#),
                     (.changeEvent, #""event":"lunch","guests":["robin@example.com"]"#), (.changeEvent, #""event":"meeting","title":"x""#),
-                    (.changeEvent, #""event":"meeting","guests":[]"#), (.removeEvent, #""event":"lunch""#), (.answerInvitation, #""event":"party","answer":"yes""#),
+                    (.changeEvent, #""event":"meeting","guests":[]"#), (.removeEvent, #""event":"lunch""#), (.answerInvitation, #""event":"\#(world.id("party"))","answer":"yes""#),
                 ]
                 for (index, (tool, arguments)) in calls.enumerated() {
-                    let before = google.told.count
+                    let before = world.told.count, arguments = Self.translated(arguments, world)
                     let reply = try await call(serving, tool, #"{"calendar":"personal",\#(arguments),"key":"\#(index)"}"#)
                     guard case .status(.waitingForApproval, _) = reply else { Issue.record("\(tool) \(arguments): \(reply)"); continue }
                     let desk = try #require(serving.desk), item = try #require(desk.items().first)
                     await #expect(throws: DeskRefusal.notApproved) { try await serving.make(item.id) }
-                    #expect(google.told.count == before)
+                    #expect(world.told.count == before)
                     try await desk.approve(OwnerProof(id: item.id, hash: item.change.hash))
                     #expect(try await serving.make(item.id)?.ending == .done, "\(arguments)")
-                    #expect(google.told.count == before + 1 && google.told.last?.query.contains("sendUpdates=all") == true)
-                    #expect(google.told.last?.people == Set(item.change.people.map(\.text.untrustedValue)))
+                    #expect(world.told.count == before + 1 && world.told.last?.isEverybodyTold == true)
+                    #expect(world.told.last?.people == Set(item.change.people.map(\.text.untrustedValue)))
                 }
             }
         }
     }
 
     /// The command works from another process while `serve` runs, and after a restart.
-    @Test func stopping() async throws {
-        let google = Self.calendar()
-        try await run(google) { serve in
+    @Test(arguments: Provider.allCases) func stopping(provider: Provider) async throws { try await stopping(provider.world()) }
+    private func stopping(_ world: some GuestWorld) async throws {
+        try await run(world) { serve in
             for run in 0..<2 {
                 let serving = try await serve()
                 try await serving.whileRecording {
@@ -148,7 +135,7 @@ private struct ImpatientClock: Clock {
                     #expect(try await call(serving, .addEvent, #"{"calendar":"personal","key":"2","# + add) == .desk(.ledger(.stopped)))
                 }
             }
-            #expect(google.calendarRequests.count { !$0.isReading } == 1)
+            #expect(world.changeCount == 1)
         }
     }
 
@@ -160,27 +147,31 @@ private struct ImpatientClock: Clock {
         (.changeEvent, "lunch", #""event":"lunch","title":"x""#, "lunch"), (.removeEvent, "lunch", #""event":"lunch""#, "lunch"),
     ])
     func guestsAfterTheApproval(tool: ChangeTool, event: String, arguments: String, invitedTo: String) async throws {
-        let google = Self.calendar()
-        try await run(google) { serve in
+        try await guestsAfterTheApproval(GoogleWorld(), tool, arguments, invitedTo)
+        try await guestsAfterTheApproval(CalDAVWorld(), tool, arguments, invitedTo)
+    }
+    private func guestsAfterTheApproval(_ world: some GuestWorld, _ tool: ChangeTool, _ arguments: String, _ invitedTo: String) async throws {
+        let arguments = Self.translated(arguments, world)
+        try await run(world) { serve in
             let serving = try await serve()
             try await serving.whileRecording {
                 let reply = try await call(serving, tool, #"{"calendar":"personal",\#(arguments),"key":"1","propose":true}"#)
                 guard case .status(.waitingForApproval, _) = reply else { Issue.record("\(reply)"); return }
                 let desk = try #require(serving.desk), item = try #require(desk.items().first)
                 try await desk.approve(OwnerProof(id: item.id, hash: item.change.hash))
-                google.edit(invitedTo, in: main, replacing: #""status":"confirmed""#, with: #""status":"confirmed","attendees":[{"email":"robin@example.com"}]"#)
+                world.invite("robin@example.com", to: world.id(invitedTo))
                 #expect(try await serving.make(item.id)?.ending == .notDone(.changedMeanwhile))
-                #expect(google.told.isEmpty && google.calendarRequests.allSatisfy(\.isReading))
+                #expect(world.told.isEmpty && world.changeCount == 0)
             }
         }
     }
 
     // MARK: Everything at once
 
-    /// Agents, the owner in Google's own app, approvals, undoing, lost connections and restarts in a random order.
-    @Test func randomCourses() async throws {
+    /// Agents, the owner in the provider's own app, approvals, undoing, lost connections and restarts in a random order.
+    @Test(arguments: Provider.allCases) func randomCourses(provider: Provider) async throws {
         let counts = try await withThrowingTaskGroup(of: [Int].self) { group in
-            for seed in 0..<4 { group.addTask { try await randomCourse(seed) } }
+            for seed in 0..<4 { group.addTask { try await randomCourse(seed, provider.world()) } }
             return try await group.reduce(into: [0, 0, 0, 0]) { sum, counts in for index in counts.indices { sum[index] += counts[index] } }
         }
         // It isn't a proof if hardly anything happened. How much does depends on what comes first, so all courses count together.
@@ -189,10 +180,9 @@ private struct ImpatientClock: Clock {
     }
 
     /// Returns how often somebody was told, how much waited, and how many approvals and changes there were.
-    private func randomCourse(_ seed: Int) async throws -> [Int] {
-        let google = Self.calendar()
+    private func randomCourse(_ seed: Int, _ world: some GuestWorld) async throws -> [Int] {
         var counts: [Int] = []
-        try await run(google) { serve in
+        try await run(world) { serve in
             var random = Random(state: UInt64(seed)), approvals: [Approval] = [], keys = 0, waited = 0
             for _ in 0..<3 {
                 let serving = try await serve(), desk = try #require(serving.desk), changer = try #require(serving.changer)
@@ -202,10 +192,10 @@ private struct ImpatientClock: Clock {
                         for _ in 0..<Int.random(in: 1...2, using: &random) {
                             // Sometimes the key of another call.
                             if Int.random(in: 0..<8, using: &random) > 0 { keys += 1 }
-                            calls.append(Self.randomCall(key: keys, google.eventIDs(in: main), &random))
+                            calls.append(Self.randomCall(key: keys, world, &random))
                         }
                         if Int.random(in: 0..<6, using: &random) == 0 {
-                            google.failChanges([.hangUp, .hangUpAfterwards, .status(503)].randomElement(using: &random)!)
+                            world.failChange(Failure.allCases.randomElement(using: &random)!)
                         }
                         let edited = ["lunch", "walk", "gym_2", "gym", "meeting"].randomElement(using: &random)!, addsGuest = Int.random(in: 0..<4, using: &random) == 0
                         // The owner invites somebody while an agent changes the same calendar.
@@ -213,7 +203,7 @@ private struct ImpatientClock: Clock {
                             for (tool, arguments) in calls { group.addTask { _ = try? await self.call(serving, tool, arguments) } }
                             if addsGuest {
                                 group.addTask {
-                                    google.edit(edited, in: main, replacing: #""status":"confirmed""#, with: #""status":"confirmed","attendees":[{"email":"robin@example.com"}]"#)
+                                    world.invite("robin@example.com", to: world.id(edited))
                                 }
                             }
                             try await group.waitForAll()
@@ -242,7 +232,7 @@ private struct ImpatientClock: Clock {
                                 approvals.append(Approval(events: events, people: Set(item.change.people.map(\.text.untrustedValue))))
                                 // Something happens between the approval and the change.
                                 if Bool.random(using: &random) {
-                                    google.edit(events[0] == "gym" ? "gym_2" : events[0], in: main, replacing: #""status":"confirmed""#, with: #""status":"confirmed","attendees":[{"email":"sam@example.com"}]"#)
+                                    world.invite("sam@example.com", to: events[0] == world.id("gym") ? world.id("gym_2") : events[0])
                                 }
                                 _ = try? await serving.make(item.id)
                                 _ = try? await serving.make(item.id)
@@ -253,23 +243,23 @@ private struct ImpatientClock: Clock {
                 }
             }
             // Each approval reaches its events once, and nobody whom it doesn't name.
-            var left = approvals.flatMap { approval in approval.events.map { (event: $0, people: approval.people) } }
-            for told in google.told {
-                #expect(told.query.contains("sendUpdates=all"))
+            var left = approvals.flatMap { approval in approval.events.map { (event: world.told(as: $0), people: approval.people) } }
+            for told in world.told {
+                #expect(told.isEverybodyTold)
                 guard let index = left.firstIndex(where: { $0.event == told.event && told.people.isSubset(of: $0.people) }) else {
                     Issue.record("Nobody approved \(told)")
                     continue
                 }
                 left.remove(at: index)
             }
-            counts = [google.told.count, waited, approvals.count, google.calendarRequests.count { !$0.isReading }]
+            counts = [world.told.count, waited, approvals.count, world.changeCount]
         }
         return counts
     }
 
-    private static func randomCall(key: Int, _ events: [String], _ random: inout Random) -> (ChangeTool, String) {
-        let event = events.randomElement(using: &random)!, series = event == "gym" ? #","date":"20270602T033320Z""# : ""
-        let dates = event.hasPrefix("gym") ? #","dates":"\#(["this_one", "this_and_later", "all"].randomElement(using: &random)!)""# : ""
+    private static func randomCall(key: Int, _ world: some GuestWorld, _ random: inout Random) -> (ChangeTool, String) {
+        let event = world.eventIDs.randomElement(using: &random)!, series = event == world.id("gym") ? #","date":"20270602T033320Z""# : ""
+        let dates = event.hasPrefix(world.id("gym")) ? #","dates":"\#(["this_one", "this_and_later", "all"].randomElement(using: &random)!)""# : ""
         let guests = [#","guests":["robin@example.com"]"#, #","guests":[]"#, "", ""].randomElement(using: &random)!
         let start = #""start":"2027-06-0\#(Int.random(in: 3...8, using: &random))T10:00""#, propose = Int.random(in: 0..<4, using: &random) == 0 ? #","propose":true"# : ""
         let base = #"{"calendar":"personal","key":"k\#(key)""#

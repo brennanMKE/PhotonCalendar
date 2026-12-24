@@ -12,7 +12,7 @@ import ProviderHTTP
 /// - **The whole object is sent back** with only the changed lines different. Before that it is read again here: it must say what was
 ///   approved, and nothing else in it may be different.
 /// - **Nobody hears of it whom the change doesn't name.** The server tells the guests of everything that is different (RFC 6638). So
-///   nothing is sent if one of them isn't named.
+///   nothing is sent if one of them isn't named. If the server doesn't tell guests by itself, a change with guests is refused.
 package struct CalDAVWriter: StepWriter {
     /// When to look for a change whose answer is missing, after the time before.
     static let lookups = [Duration.seconds(1), .seconds(3), .seconds(6)]
@@ -32,6 +32,8 @@ package struct CalDAVWriter: StepWriter {
 
     package nonisolated(nonsending) func make(_ step: PlannedChange.Step, _ change: borrowing ApprovedChange) async throws(SourceError) -> StepResult {
         let owner = source.login.account, named = step.people.union(change.otherPeople)
+        // The owner approved that they hear of it, so it isn't done if they wouldn't.
+        if !step.people.isEmpty { guard try await source.tellsGuests(in: change.calendar) else { throw .refused } }
         switch step {
         case .add(let id, let new):
             let folder = try await source.folder(of: change.calendar)
