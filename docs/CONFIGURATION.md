@@ -58,7 +58,7 @@ Move the folder only as a whole.
 | `actions` | A list of `availability`, `read`, `propose`, `edit`, `invite` and `respond`. None includes another |
 | `calendars` | A list of names, or `"any"` |
 | `daysBack`, `daysAhead` | How far the role can see, counted from now |
-| `details` | A list of `notes`, `guests`, `meetingLinks` and `attachmentNames`. What isn't here is hidden |
+| `details` | A list of `notes`, `guests`, `meetingLinks` and `attachmentNames`. What isn't here is hidden, and an agent can't replace it either |
 | `privateEvents` | `true`: shows what is in private events. Otherwise they are only "busy" |
 | `unknownOrganizers` | `true`: also shows events from people who aren't in `knownPeople` |
 | `changesPerHour`, `guestsPerEvent`, `guestsPerDay` | Limits on changes: 20, 10 and 20 if missing, and never more than 200, 50 and 100 |

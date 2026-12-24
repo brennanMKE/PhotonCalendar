@@ -102,7 +102,15 @@ extension Role {
                     guard calendar.isWritable else { throw .calendarNotWritable }
                     return .allowed(needsApproval: true)
                 }
+                // First what doesn't depend on the guests and the organizer, because the role may hide them.
+                guard calendar.isWritable else { throw .calendarNotWritable }
+                let mayNeedApproval = asProposal || actions.contains(.invite)
+                if !mayNeedApproval, calendar.isShared, case .any = calendars { throw .sharedCalendar }
+                for content in [new, dates].compactMap(\.self) {
+                    guard isInWindow(content, allDates: !mayNeedApproval, now: now) else { throw .timeOutsideWindow }
+                }
                 guard event.organizer == .owner else { throw .notOrganizer }
+                if event.involvesOthers, !actions.contains(.invite) { throw .hasGuests }
                 if new != nil {
                     guard !event.isCut else { throw .eventNotComplete }
                     if case .unreadable = event.repetition { throw .eventNotComplete }
@@ -121,7 +129,9 @@ extension Role {
                 if calendar.isShared, case .any = calendars { throw .sharedCalendar }
             }
             if let new {
-                guard new.guests.count <= guestsPerEvent else { throw .tooManyGuests(limit: guestsPerEvent) }
+                guard new.guests.count <= guestsPerEvent else {
+                    throw old == nil || details.contains(.guests) ? .tooManyGuests(limit: guestsPerEvent) : .hasGuests
+                }
                 guard isInWindow(new, allDates: !needsApproval, now: now) else { throw .timeOutsideWindow }
             }
             // Dates that the role can't see must not go away either.
@@ -132,6 +142,11 @@ extension Role {
         } catch {
             return .refused(error)
         }
+    }
+
+    /// Whether the role may replace these details of an event. It doesn't depend on the event.
+    package func decideReplacing(_ replaced: Set<Detail>) throws(Refusal) {
+        if let hidden = Detail.allCases.first(where: { replaced.contains($0) && !details.contains($0) }) { throw .hiddenDetail(hidden) }
     }
 
     // MARK: Checks

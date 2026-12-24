@@ -20,6 +20,10 @@ package enum Refusal: Error, Sendable, Hashable {
     case tooManyGuests(limit: Int)
     /// Somebody else made the event, so only they can change it.
     case notOrganizer
+    /// The event has guests, and the role can't change such events.
+    case hasGuests
+    /// The agent wants to replace something that the role hides. It would be lost without anybody noticing, and a guess would be answered.
+    case hiddenDetail(Detail)
     /// The owner isn't invited.
     case notInvited
     /// Parts of the event weren't read because it is too large, or its repeats weren't understood. Writing it back
@@ -35,6 +39,9 @@ package enum Refusal: Error, Sendable, Hashable {
         case calendarReadOnly
         case tooManyGuests(limit: Int)
         case notOrganizer
+        /// Not why, because the role hides that.
+        case eventNotChangeable
+        case hiddenDetail(Detail)
         case notInvited
         case eventNotComplete
     }
@@ -47,7 +54,10 @@ package enum Refusal: Error, Sendable, Hashable {
         case .timeOutsideWindow: .timeOutsideWindow(daysBack: role.daysBack, daysAhead: role.daysAhead)
         case .sharedCalendar, .calendarNotWritable: .calendarReadOnly
         case .tooManyGuests(let limit): .tooManyGuests(limit: limit)
-        case .notOrganizer: .notOrganizer
+        // The guests and the organizer are one detail.
+        case .notOrganizer: role.details.contains(.guests) ? .notOrganizer : .eventNotChangeable
+        case .hasGuests: role.details.contains(.guests) ? .actionNotGranted(.invite) : .eventNotChangeable
+        case .hiddenDetail(let detail): .hiddenDetail(detail)
         case .notInvited: .notInvited
         case .eventNotComplete: .eventNotComplete
         }

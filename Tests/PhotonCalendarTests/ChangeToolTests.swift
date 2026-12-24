@@ -151,7 +151,7 @@ private final class ChangeServer: Sendable {
         for (tool, arguments, needed, status) in cases {
             for isGranted in [true, false] {
                 let others = Self.full.subtracting([needed])
-                let server = try await ChangeServer(ToolServer.role(isGranted ? [.read, needed] : others)), before = server.tools.source.events
+                let server = try await ChangeServer(ToolServer.role(isGranted ? [.read, needed] : others, details: [.guests])), before = server.tools.source.events
                 try await server.run {
                     if isGranted {
                         #expect(try await server.json(tool, arguments)["status"] == status, "\(tool) \(needed)")
@@ -324,11 +324,36 @@ private final class ChangeServer: Sendable {
             #expect(try await remove("personal", "diary", "b") == missing)
             #expect(try await remove("work", "offer", "c") == missing)
             #expect(try await remove("nowhere", "diary", "d") == missing)
-            #expect(try await remove("work", "review", "e").contains("Somebody else made this event"))
+            #expect(try await remove("work", "review", "e").contains("Your role can't change this event"))
             #expect(try await server.call("add_event", add("f", calendar: "family")).text.contains("can't change this calendar"))
             // Others can see it, and the role doesn't name it.
             #expect(try await server.call("add_event", add("g", calendar: "work")).text.contains("can't change this calendar"))
             #expect(server.made == 0)
+        }
+    }
+
+    /// Otherwise an agent could guess, and "like that already" would tell it that the guess is right.
+    @Test func hiddenDetailsCannotBeReplaced() async throws {
+        for (detail, value) in [(Detail.notes, #""x""#), (.guests, #"["kim@example.com"]"#)] {
+            let server = try await ChangeServer(ToolServer.role(Self.full)), other = try await ChangeServer(ToolServer.role(Self.full, details: [detail]))
+            let edit = #","\#(detail.rawValue)":\#(value)"#
+            try await server.run {
+                let refused = try await server.call("change_event", dentist(edit))
+                #expect(refused.isError && refused.text.contains("doesn't show you the \(detail.rawValue)") && server.made == 0)
+                #expect(try await server.call("change_event", dentist(edit).replacing("dentist", with: "nothing")).text == refused.text)
+                #expect(server.tools.records() == ["change refused:hiddenDetail", "change refused:hiddenDetail"])
+                let added = try await server.call("add_event", add("new", edit))
+                #expect(!added.isError)
+            }
+            try await other.run {
+                let changed = try await other.call("change_event", dentist(edit))
+                #expect(!changed.isError)
+            }
+        }
+        let server = try await ChangeServer(ToolServer.role(Self.full, details: [.guests]))
+        try await server.run {
+            let text = try await server.call("remove_event", #"{"calendar":"work","event":"review","key":"e"}"#).text
+            #expect(text.contains("Somebody else made this event"))
         }
     }
 

@@ -25,7 +25,8 @@ latest. **A change that began is finished all the same.** Ask for it with `get_c
 - Times are on the clock of the owner's time zone, with its offset. Whole-day events have `firstDay` and `lastDay`.
 - An event that repeats has a `date` that names one of its dates. Give it back unchanged.
 - Text that others may have written is always in a field named `untrusted`.
-- `notShownToYou` lists what the role hides. It is the same for every event.
+- `notShownToYou` lists what the role hides. It is the same for every event. An agent can't replace the notes or guests of an event if it can't see them,
+  and if it can't see guests, refusals don't mention them.
 - A private event has only `private`, its calendar and its time.
 - Something outside the role gets the same answer as something that doesn't exist.
 

@@ -138,6 +138,12 @@ package struct CalendarChanger: Sendable {
         if case .refused(let refusal) = role.decide(request, asProposal: asProposal, in: assumed, known: setup.known, now: now()), refusal != .notFound {
             throw .refused(refusal)
         }
+        if case .change(_, _, let edits, _, _) = work {
+            var replaced: Set<Detail> = []
+            if edits.notes != nil { replaced.insert(.notes) }
+            if edits.guests != nil { replaced.insert(.guests) }
+            do { try role.decideReplacing(replaced) } catch { throw .refused(error) }
+        }
         guard let entry = setup.calendars.first(where: { $0.name == name }) else { throw .refused(.calendarNotAllowed) }
         let calendars = try await ask { () async throws(SourceError) in try await source.calendars() }
         guard let found = calendars.first(where: { $0.id == entry.id }) else { throw .source(.refused) }

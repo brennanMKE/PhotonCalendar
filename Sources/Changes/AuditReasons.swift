@@ -29,6 +29,8 @@ extension AuditRecord.Reason {
         case .calendarNotWritable: self.init("calendarNotWritable")
         case .tooManyGuests(let limit): self.init("tooManyGuests", limit: limit)
         case .notOrganizer: self.init("notOrganizer")
+        case .hasGuests: self.init("actionNotGranted", detail: Action.invite.code)
+        case .hiddenDetail: self.init("hiddenDetail")
         case .notInvited: self.init("notInvited")
         case .eventNotComplete: self.init("eventNotComplete")
         }

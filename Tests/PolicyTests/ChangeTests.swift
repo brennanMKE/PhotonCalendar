@@ -25,11 +25,44 @@ import Testing
                 if action == needed {
                     #expect(decision == .allowed(needsApproval: approval), "\(needed) \(asProposal)")
                 } else {
+                    // The other reason stands for `invite` too, but an agent gets another answer.
+                    if decision == .refused(.hasGuests), needed == .invite { continue }
                     guard case .refused(.actionNotGranted) = decision else { Issue.record("\(action) allowed what needs \(needed)"); continue }
                 }
             }
-            #expect(try decide(request, role(Set(Action.allCases).subtracting([needed])), asProposal: asProposal) == .refused(.actionNotGranted(needed)))
+            let without = try decide(request, role(Set(Action.allCases).subtracting([needed])), asProposal: asProposal)
+            #expect(without == .refused(.actionNotGranted(needed)) || needed == .invite && without == .refused(.hasGuests))
         }
+    }
+
+    /// A refusal doesn't say more about an event than the role shows of it.
+    @Test func refusalsTellNothingHidden() throws {
+        let alone = try event(), withGuest = try event(guests: [bob]), ofBob = try event(organizer: .other(bob.person))
+        func answer(_ request: ChangeRequest, _ role: Role, shared: Bool = false) throws -> Refusal.Answer? {
+            guard case .refused(let refusal) = try decide(request, role, in: calendar(isShared: shared)) else { return nil }
+            return refusal.answer(for: role)
+        }
+        let (blind, seeing) = try (role([.read, .edit]), role([.read, .edit], details: [.guests]))
+        let far = try content(in: 90), endless = try content(repeats: "FREQ=DAILY")
+        for event in [alone, withGuest, ofBob] {
+            for role in [blind, seeing] {
+                // Its own mistakes first, which are the same for every event. They cost nothing, so they could be made to find out.
+                for new in [far, endless] {
+                    #expect(try answer(.change(event, to: new), role) == .timeOutsideWindow(daysBack: 10, daysAhead: 30))
+                    #expect(try answer(.remove(event, dates: new), role) == .timeOutsideWindow(daysBack: 10, daysAhead: 30))
+                }
+                #expect(try answer(.remove(event), role, shared: true) == .calendarReadOnly)
+            }
+        }
+        for event in [withGuest, ofBob] {
+            #expect(try answer(.change(event, to: content()), blind) == .eventNotChangeable && answer(.remove(event), blind) == .eventNotChangeable)
+        }
+        #expect(try answer(.remove(withGuest), seeing) == .actionNotGranted(.invite) && answer(.remove(ofBob), seeing) == .notOrganizer)
+        #expect(try answer(.remove(alone), blind) == nil)
+        // One that may invite doesn't learn how many there are.
+        let many = try content(guests: ["a@example.com", "b@example.com", "c@example.com"])
+        #expect(try answer(.change(withGuest, to: many), role([.read, .invite])) == .eventNotChangeable)
+        #expect(try answer(.change(withGuest, to: many), role([.read, .invite], details: [.guests])) == .tooManyGuests(limit: 2))
     }
 
     /// With every permission there is, nothing that touches a guest goes without approval.
