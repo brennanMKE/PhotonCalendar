@@ -82,6 +82,42 @@ package struct CalendarChanger: Sendable {
         }
     }
 
+    // MARK: Undoing, for the owner
+
+    /// Puts back the version before a change, unless somebody changed the event since.
+    ///
+    /// **Only for the owner.** Without guests and for a single event it is done at once. Otherwise it waits for the approval of
+    /// exactly what is put back, like a change of an agent.
+    /// - Parameter number: of the change in the ledger.
+    package func undo(_ number: Int) async throws(UndoProblem) -> (id: ChangeID, status: ChangeDesk.Status) {
+        let undo = try await desk.undo(of: number)
+        let calendar = undo.change.calendar
+        guard let entry = setup.calendars.first(where: { $0.id == calendar }) else { throw .desk(.role(.calendarNotAllowed)) }
+        let facts: CalendarFacts
+        do throws(SourceError) {
+            guard let found = try await source.calendars().first(where: { $0.id == calendar }) else { throw .refused }
+            facts = CalendarFacts(name: entry.name, isShared: found.isShared, isWritable: found.isWritable)
+        } catch { throw .source(error) }
+        let submission = ChangeSubmission(undoing: undo, calendar: facts)
+        do throws(DeskRefusal) {
+            if let status = try await desk.earlier(submission) { return status }
+        } catch { throw .desk(error) }
+        // All of them before the first step, so that it isn't left half done. The provider checks each again.
+        for case let target? in undo.change.steps.map(\.target) {
+            let events: [Event]
+            do throws(SourceError) { events = try await source.event(target.event, in: calendar).events } catch { throw .source(error) }
+            guard let event = events.first(where: { $0.id == target.event }), event.version == target.version, event.status != .cancelled
+            else { throw .changedMeanwhile }
+        }
+        do throws(DeskRefusal) {
+            let (id, status) = try await desk.submit(submission)
+            guard status == .ready else { return (id, status) }
+            // Whatever goes wrong here, the desk knows how it ended.
+            _ = try? await desk.make(id, through: writer)
+            return (id, try await desk.status(of: id, for: nil))
+        } catch { throw .desk(error) }
+    }
+
     // MARK: The change
 
     private func plan(

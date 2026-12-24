@@ -63,8 +63,13 @@ private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
         func make(_ change: PlannedChange, isAllowed: @escaping @Sendable () -> Bool = { true }) async throws -> WriteResult {
             let operation = ChangeOperation(id: SHA256.digest(Array(UUID().uuidString.utf8)), content: change.hash)
             let permit = try await ledger.permit(for: PermitRequest(agent: nil, change: change, operation: operation))
-            return await writer.make(ApprovedChange(change, permit: permit, isAllowed: isAllowed))
+            let approved = ApprovedChange(change, permit: permit, isAllowed: isAllowed), result = await writer.make(approved)
+            try await approved.finish(result.outcome, versions: change.steps.indices.map { $0 < result.versions.count ? result.versions[$0] : nil })
+            return result
         }
+
+        /// What puts back the version before the last change.
+        func undoing() async throws -> PlannedChange { try PlannedUndo(try #require(try await ledger.status().changes.last)).change }
 
         func event(_ id: String, series: Bool = false) async throws -> ChangedEvent {
             let list = try await source.event(EventID(id)!, in: main), event = try #require(list.events.first)
@@ -188,6 +193,57 @@ private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
                 #expect(result == WriteResult(.notDone, problem: .changedMeanwhile), "\(current == again.date.event.version)")
             }
             #expect(try value("lunch").text("summary") == "By the owner again")
+        }
+    }
+
+    // MARK: Undoing
+
+    @Test func undoing() async throws {
+        try await run { maker in
+            func read(_ id: String) throws -> String { try #require(google.event(id, in: "alex@example.com")) }
+            func withoutVersion(_ json: String) -> String { json.replacing(/"etag":"[^,]*",?/, with: "") }
+            // An addition.
+            _ = try await maker.make(try new())
+            let removed = try await maker.make(try await maker.undoing())
+            #expect(removed.outcome == .done)
+            #expect(try value("pc123").text("status") == "cancelled")
+            // A change, also of the parts that PhotonCalendar doesn't know.
+            let before = try value("meeting")
+            _ = try await maker.make(try .changing(try await maker.event("meeting"), edits { $0.title = "x"; $0.notes = "y"; $0.time = time(30) }, scope: nil, newID: EventID("n")!))
+            let undone = try await maker.make(try await maker.undoing()), after = try value("meeting")
+            #expect(undone.outcome == .done && after.text("summary") == "meeting" && after.text("colorId") == "5")
+            #expect(after.member("start")?.text("dateTime") == before.member("start")?.text("dateTime"))
+            #expect(after.member("start")?.text("timeZone") == before.member("start")?.text("timeZone"))
+            #expect(after.list("attendees")?.count == 3 && after.text("description") == "")
+            // A removal: it comes back as another event with the same content.
+            let lunch = try await maker.event("lunch").date.event
+            _ = try await maker.make(try .removing(try await maker.event("lunch"), scope: nil))
+            let undo = try await maker.undoing()
+            guard case .add(let id, _)? = undo.steps.first else { Issue.record("\(undo)"); return }
+            let back = try await maker.make(undo), again = try await maker.event(id.value).date.event
+            #expect(back.outcome == .done && again.title == lunch.title && again.time == lunch.time)
+        }
+    }
+
+    @Test func undoingASplitSeries() async throws {
+        try await run { maker in
+            let series = try await maker.event("gym"), third = EventDate(event: series.date.event, time: time(50), key: OccurrenceKey(time(50)))
+            let change = try PlannedChange.changing(ChangedEvent(date: third, changedDates: []), edits { $0.title = "Run" }, scope: .thisAndLater, newID: EventID("pc9")!)
+            _ = try await maker.make(change)
+            let undone = try await maker.make(try await maker.undoing())
+            #expect(undone.outcome == .done)
+            #expect(try value("pc9").text("status") == "cancelled")
+            #expect(try await maker.event("gym").date.event.repetition == series.date.event.repetition)
+        }
+    }
+
+    @Test func undoingNeverOverwrites() async throws {
+        try await run { maker in
+            _ = try await maker.make(try .changing(try await maker.event("lunch"), edits { $0.title = "Mine" }, scope: nil, newID: EventID("n")!))
+            let undo = try await maker.undoing()
+            google.edit("lunch", in: "alex@example.com", title: "By the owner")
+            #expect(try await maker.make(undo) == WriteResult(.notDone, problem: .changedMeanwhile))
+            #expect(try value("lunch").text("summary") == "By the owner")
         }
     }
 

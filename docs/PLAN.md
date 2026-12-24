@@ -100,7 +100,11 @@ A role grants **actions** within **limits**. Everything not granted is refused.
   owner's view names it.
 - **No quiet changes.** Google can save guests without telling them, but its documentation warns that events
   can then be lost for some people. So PhotonCalendar doesn't offer that.
-- **Undo and other people.** Undoing an event with guests tells them again, so it needs approval too.
+- **Undo** puts back the version in the ledger, once, and only if nobody changed the event since. The owner's role and limits don't
+  matter for it, and it works while changes are stopped. A removed event comes back as a new one, because providers don't take an old
+  id again.
+- **Undo and other people.** Undoing an event with guests tells them again, so it needs approval too. So does undoing a change of
+  more than one date of a series, because single dates may have guests that the ledger doesn't know.
 - **Uncertain results.** If the connection drops, the change may have been made. It's looked up, not repeated.
 - **Limits count across restarts,** and a stop switch ends all changes at once.
 

@@ -209,6 +209,7 @@ package final class ChangeLedger: Sendable {
         /// Nil if it was the owner's.
         package let agent: String?
         package let calendar: CalendarID
+        package let scope: ChangeScope?
         package let hash: SIMD8<UInt32>
         package let operation: ChangeOperation
         /// Seconds since 1970.
@@ -236,8 +237,8 @@ package final class ChangeLedger: Sendable {
             let book = try book(bytes)
             return Status(stop: book.stop, changes: book.entries.map { entry in
                 Record(
-                    id: entry.id, agent: entry.agent, calendar: entry.calendar, hash: entry.hash, operation: entry.operation, wall: entry.wall, outcome: entry.outcome, undoes: entry.undoes,
-                    steps: entry.steps, versions: entry.versions)
+                    id: entry.id, agent: entry.agent, calendar: entry.calendar, scope: entry.scope, hash: entry.hash, operation: entry.operation, wall: entry.wall,
+                    outcome: entry.outcome, undoes: entry.undoes, steps: entry.steps, versions: entry.versions)
             })
         }
     }

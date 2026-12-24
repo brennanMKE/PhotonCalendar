@@ -45,6 +45,8 @@ package struct ChangeSummary: Sendable, Equatable {
             case .datesChangedAlone: "Dates of this event that were changed one by one may be lost, or stay as they are."
             case .losesMeetingLink: "The new event doesn't have the link to join the meeting."
             case .losesAttachments: "The new event doesn't have the attachments."
+            case .comesBackAsNew: "The event comes back as a new one, without attachments, a link to join the meeting, and the answers of guests."
+            case .restUnknown: "Only a part is put back, because nobody knows what became of the rest. Look in your calendar afterwards."
             }
             warnings.append(words)
         }

@@ -96,9 +96,13 @@ package struct PlannedChange: Sendable, Equatable {
         case datesChangedAlone
         /// The later dates become a new event without them.
         case losesMeetingLink, losesAttachments
+        /// Only when undoing a removal.
+        case comesBackAsNew
+        /// Only when undoing a change of which not everything is certain.
+        case restUnknown
     }
 
-    private init(
+    init(
         calendar: CalendarID, scope: ChangeScope?, steps: [Step], sideEffects: Set<SideEffect> = [], requests: [ChangeRequest],
         otherPeople: Set<EmailAddress> = []
     ) {

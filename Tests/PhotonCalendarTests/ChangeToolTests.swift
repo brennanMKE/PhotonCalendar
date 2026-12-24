@@ -60,6 +60,7 @@ private final class ChangeServer: Sendable {
     let writer: ScriptedWriter
     let desk: ChangeDesk
     let ledger: ChangeLedger
+    let changer: CalendarChanger
 
     init(_ role: Role, more: [Event] = []) async throws {
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -67,7 +68,7 @@ private final class ChangeServer: Sendable {
         self.ledger = ledger
         try await ledger.create()
         try await ledger.open()
-        var parts: (ScriptedWriter, ChangeDesk)?
+        var parts: (ScriptedWriter, ChangeDesk, CalendarChanger)?
         tools = try ToolServer(role, more: more) { setup, source, state, tokens in
             let writer = ScriptedWriter(source)
             let record: @Sendable (AuditRecord) async throws(AuditLogError) -> Void = { record async throws(AuditLogError) in
@@ -81,11 +82,12 @@ private final class ChangeServer: Sendable {
                 guard tokens.isValid(Agent(id: AgentID(submitter.agent), tokenID: submitter.tokenID)) else { return nil }
                 return state.role.withLock { $0 }.map { ChangeAuthority(role: $0, known: setup.known) }
             }
-            parts = (writer, desk)
-            return CalendarChanger(
+            let changer = CalendarChanger(
                 setup: setup, source: source, writer: writer, desk: desk, now: { ToolServer.now }, roles: { _ in state.role.withLock { $0 } }, record: record)
+            parts = (writer, desk, changer)
+            return changer
         }
-        (writer, desk) = parts!
+        (writer, desk, changer) = parts!
     }
 
     deinit { try? FileManager.default.removeItem(atPath: path) }
@@ -185,6 +187,42 @@ private final class ChangeServer: Sendable {
             // The stand-up has guests, and a date that was moved.
             let standup = #"{"calendar":"work","event":"standup","date":"20270604T073000Z","key":"k3","dates":"this_and_later","title":"x"}"#
             #expect(try await server.json("change_event", standup)["status"] == "waiting_for_approval")
+        }
+    }
+
+    // MARK: Undoing
+
+    @Test func undoing() async throws {
+        let server = try await ChangeServer(ToolServer.role(Self.full)), changer = server.changer
+        func undo(_ number: Int) async -> (ChangeDesk.Status?, UndoProblem?) {
+            do throws(UndoProblem) { return (try await changer.undo(number).status, nil) } catch { return (nil, error) }
+        }
+        try await server.run {
+            let title = server.event("dentist")?.title
+            _ = try await server.json("change_event", dentist(#","title":"x""#))
+            #expect(server.event("dentist")?.title != title)
+            let first = await undo(1), again = await undo(1)
+            #expect(first.0 == .ended(.done) && again.0 == .ended(.done) && server.event("dentist")?.title == title && server.made == 2)
+            // The owner changed it since, or removed it.
+            for remove in [false, true] {
+                _ = try await server.json("change_event", #"{"calendar":"personal","event":"dentist","title":"y","key":"\#(remove)"}"#)
+                let made = server.made, number = try #require(try await server.ledger.status().changes.last?.id)
+                server.tools.source.change { events in
+                    let old = events.first { $0.id.value == "dentist" }!
+                    events.removeAll { $0.id.value == "dentist" }
+                    guard !remove else { return }
+                    events.append(Event(id: old.id, calendar: old.calendar, version: EventVersion("9")!, time: old.time, repetition: .none, organizer: .owner, title: "Mine"))
+                }
+                let late = await undo(number)
+                #expect(late.1 == .changedMeanwhile && server.made == made)
+            }
+            #expect(await undo(99).1 == .notFound)
+            // With guests, it waits for the owner's approval.
+            let standup = #"{"calendar":"work","event":"standup","date":"20270604T073000Z","key":"k3","dates":"this_one","title":"x"}"#
+            #expect(try await server.json("change_event", standup)["status"] == "waiting_for_approval")
+            let item = try #require(server.desk.items().first)
+            try await server.desk.approve(OwnerProof(id: item.id, hash: item.change.hash))
+            _ = try await server.desk.make(item.id, through: server.writer)
         }
     }
 

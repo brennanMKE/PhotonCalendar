@@ -81,13 +81,6 @@ extension ChangeOperation {
         self.init(id: SHA256.digest(id), content: SHA256.digest(content))
     }
 
-    /// The id of the event that the command adds. Always the same, so that a provider that has it already refuses it.
-    var newEventID: EventID {
-        // Google allows the letters a to v and digits.
-        let hash = SHA256.digest(Array("photoncalendar-event-1".utf8) + SHA256.bytes(id))
-        return EventID("pc" + SHA256.hex(hash).prefix(40))!
-    }
-
     private static func add(count: Int, to all: inout [UInt8]) {
         for shift in stride(from: 24, through: 0, by: -8) { all.append(UInt8(truncatingIfNeeded: count >> shift)) }
     }

@@ -16,7 +16,7 @@ package struct ChangeID: Sendable, Hashable, CustomStringConvertible {
     package init(_ text: String) { description = text }
 }
 
-/// Who asked for a change.
+/// Which agent asked for a change.
 package struct Submitter: Sendable, Hashable {
     package let agent: String
     /// Which key it was, never the key itself.
@@ -40,13 +40,16 @@ package struct ChangeAuthority: Sendable {
 }
 
 package struct ChangeSubmission: Sendable {
-    package let submitter: Submitter
+    /// Nil for the owner, who can only undo a change.
+    package let submitter: Submitter?
     package let change: PlannedChange
     /// Of the change's calendar.
     package let calendar: CalendarFacts
     /// The agent only suggests it.
     package let asProposal: Bool
     package let operation: ChangeOperation
+    /// The number of the change that it undoes, in the ledger.
+    let undoes: Int?
 
     package init(submitter: Submitter, change: PlannedChange, calendar: CalendarFacts, asProposal: Bool, operation: ChangeOperation) {
         self.submitter = submitter
@@ -54,6 +57,18 @@ package struct ChangeSubmission: Sendable {
         self.calendar = calendar
         self.asProposal = asProposal
         self.operation = operation
+        undoes = nil
+    }
+
+    /// **Only for the owner,** and for nothing that an agent or a timer asks for. The role and the limits don't hold for it, nor
+    /// does the stop switch.
+    package init(undoing undo: PlannedUndo, calendar: CalendarFacts) {
+        submitter = nil
+        change = undo.change
+        self.calendar = calendar
+        asProposal = false
+        operation = undo.operation
+        undoes = undo.number
     }
 }
 
@@ -128,7 +143,8 @@ package final class ChangeDesk: Sendable {
     /// A change as the owner sees it.
     package struct Item: Sendable {
         package let id: ChangeID
-        package let agent: String
+        /// Nil if it is the owner's.
+        package let agent: String?
         package let calendar: CalendarName
         package let status: Status
         package let change: PlannedChange
@@ -162,7 +178,7 @@ package final class ChangeDesk: Sendable {
 
     private struct Ended: Sendable {
         let id: ChangeID
-        let agent: String
+        let agent: String?
         let operation: ChangeOperation
         let ending: Ending
     }
@@ -174,7 +190,7 @@ package final class ChangeDesk: Sendable {
 
         mutating func end(_ id: ChangeID, _ ending: Ending, keep: Int) {
             guard let entry = entries.removeValue(forKey: id) else { return }
-            let agent = entry.submission.submitter.agent
+            let agent = entry.submission.submitter?.agent
             ended.append(Ended(id: id, agent: agent, operation: entry.submission.operation, ending: ending))
             if ended.count(where: { $0.agent == agent }) > keep, let oldest = ended.firstIndex(where: { $0.agent == agent }) { ended.remove(at: oldest) }
         }
@@ -254,6 +270,11 @@ package final class ChangeDesk: Sendable {
         return record.outcome == .notDone ? nil : record.status
     }
 
+    /// The same for a submission, with its id.
+    package func earlier(_ submission: ChangeSubmission) async throws(DeskRefusal) -> (id: ChangeID, status: Status)? {
+        try await earlier(submission.operation).map { (ChangeID(submission.operation), $0) }
+    }
+
     private func earlier(_ operation: ChangeOperation, in state: State, at now: Int64) throws(DeskRefusal) -> Status? {
         let id = ChangeID(operation)
         if let entry = state.entries[id] {
@@ -278,8 +299,9 @@ package final class ChangeDesk: Sendable {
         let now = self.now
         return try change { (state) throws(DeskRefusal) in
             if let earlier = try earlier(submission.operation, in: state, at: now) { return earlier }
-            let agents = state.entries.values.count { $0.submission.submitter.agent == submission.submitter.agent }
-            guard state.entries.count < settings.changes, agents < settings.changesPerAgent else { throw .tooManyWaiting }
+            let agents = state.entries.values.count { $0.submission.submitter?.agent == submission.submitter?.agent }
+            // Agents can't keep the owner from undoing something.
+            guard submission.submitter == nil || state.entries.count < settings.changes, agents < settings.changesPerAgent else { throw .tooManyWaiting }
             state.entries[id] = Entry(submission: submission, since: now)
             return nil
         }
@@ -288,10 +310,11 @@ package final class ChangeDesk: Sendable {
     /// What became of a change. Throws ``DeskRefusal/notFound`` for a change of another agent too.
     ///
     /// After a restart, only changes that began to be made are still known.
-    package func status(of id: ChangeID, for agent: String) async throws(DeskRefusal) -> Status {
+    /// - Parameter agent: nil for a change of the owner.
+    package func status(of id: ChangeID, for agent: String?) async throws(DeskRefusal) -> Status {
         let now = self.now
         let known = state.withLock { state -> Status? in
-            if let entry = state.entries[id], entry.submission.submitter.agent == agent, entry.phase != .arriving { return status(entry, at: now) }
+            if let entry = state.entries[id], entry.submission.submitter?.agent == agent, entry.phase != .arriving { return status(entry, at: now) }
             return state.ended.last { $0.id == id && $0.agent == agent }.map { .ended($0.ending) }
         }
         if let known { return known }
@@ -306,6 +329,14 @@ package final class ChangeDesk: Sendable {
 
     // MARK: For the owner
 
+    /// What would put back the version before a change in the ledger. Changes nothing.
+    package func undo(of number: Int) async throws(UndoProblem) -> PlannedUndo {
+        let changes: [ChangeLedger.Record]
+        do throws(LedgerError) { changes = try await ledger.status().changes } catch { throw .ledger(error) }
+        guard let record = changes.last(where: { $0.id == number }) else { throw .notFound }
+        return try PlannedUndo(record)
+    }
+
     /// All changes that haven't ended. Only for the owner: they show what an agent wrote and what is in the calendar.
     package func items() -> [Item] {
         let now = self.now
@@ -313,7 +344,7 @@ package final class ChangeDesk: Sendable {
             let left = timeLeft(entry, at: now)
             guard entry.phase == .beingMade || (entry.phase != .arriving && left > 0) else { return nil }
             return Item(
-                id: id, agent: entry.submission.submitter.agent, calendar: entry.submission.calendar.name, status: status(entry, at: now),
+                id: id, agent: entry.submission.submitter?.agent, calendar: entry.submission.calendar.name, status: status(entry, at: now),
                 change: entry.submission.change, timeLeft: .milliseconds(entry.phase == .beingMade ? 0 : left))
         }
     }
@@ -354,7 +385,7 @@ package final class ChangeDesk: Sendable {
 
     private func withdraw(_ id: ChangeID, of agent: String?, _ ending: Ending, _ action: AuditRecord.Action) async throws(DeskRefusal) -> Withdrawal {
         let entry = try change { (state) throws(DeskRefusal) in
-            guard let entry = state.entries[id], entry.phase != .arriving, agent == nil || entry.submission.submitter.agent == agent else { throw .notFound }
+            guard let entry = state.entries[id], entry.phase != .arriving, agent == nil || entry.submission.submitter?.agent == agent else { throw .notFound }
             // The first one says how it ends.
             if entry.phase == .beingMade {
                 state.entries[id]?.withdrawal = entry.withdrawal ?? ending
@@ -484,8 +515,12 @@ package final class ChangeDesk: Sendable {
     private var now: Int64 { clock.read().elapsed }
 
     /// The role now, and whether the change needs an approval.
-    private func decide(_ submission: ChangeSubmission) throws(DeskRefusal) -> (authority: ChangeAuthority, needsApproval: Bool) {
-        guard let authority = authorize(submission.submitter) else { throw .notAuthorized }
+    private func decide(_ submission: ChangeSubmission) throws(DeskRefusal) -> (authority: ChangeAuthority?, needsApproval: Bool) {
+        guard let submitter = submission.submitter else {
+            guard submission.calendar.isWritable else { throw .role(.calendarNotWritable) }
+            return (nil, submission.change.undoNeedsApproval)
+        }
+        guard let authority = authorize(submitter) else { throw .notAuthorized }
         let requests = submission.change.requests, time = Instant(secondsSince1970: Int(clock.read().wall))
         guard !requests.isEmpty else { throw .role(.notFound) }
         var needsApproval = false
@@ -498,10 +533,11 @@ package final class ChangeDesk: Sendable {
         return (authority, needsApproval)
     }
 
-    private func permitRequest(_ submission: ChangeSubmission, _ authority: ChangeAuthority) -> PermitRequest {
-        PermitRequest(
-            agent: .init(name: submission.submitter.agent, changesPerHour: authority.role.changesPerHour, guestsPerDay: authority.role.guestsPerDay),
-            change: submission.change, operation: submission.operation)
+    private func permitRequest(_ submission: ChangeSubmission, _ authority: ChangeAuthority?) -> PermitRequest {
+        let agent = submission.submitter.flatMap { submitter in
+            authority.map { PermitRequest.Agent(name: submitter.agent, changesPerHour: $0.role.changesPerHour, guestsPerDay: $0.role.guestsPerDay) }
+        }
+        return PermitRequest(agent: agent, change: submission.change, operation: submission.operation, undoes: submission.undoes)
     }
 
     /// Only for one that has arrived.
@@ -522,15 +558,16 @@ package final class ChangeDesk: Sendable {
         try state.withLock { (state) throws(DeskRefusal) in try body(&state) }
     }
 
-    /// - Parameter who: the agent, if `nil`.
+    /// - Parameter who: whoever asked for the change, if `nil`.
     private func record(
         _ action: AuditRecord.Action, _ result: AuditRecord.Result, _ submission: ChangeSubmission, by who: AuditRecord.Who? = nil
     ) async throws(DeskRefusal) {
         let change = submission.change
         do throws(AuditLogError) {
-            let agent = try AuditRecord.Name(submission.submitter.agent), calendar = try AuditRecord.Name(submission.calendar.name.description)
+            let submitter = try submission.submitter.map { submitter throws(AuditLogError) in AuditRecord.Who.agent(try AuditRecord.Name(submitter.agent)) }
+            let calendar = try AuditRecord.Name(submission.calendar.name.description)
             try await write(AuditRecord(
-                time: Instant(secondsSince1970: Int(clock.read().wall)), who: who ?? .agent(agent), action: action, calendar: calendar,
+                time: Instant(secondsSince1970: Int(clock.read().wall)), who: who ?? submitter ?? .owner, action: action, calendar: calendar,
                 event: change.steps.first?.event, change: change.hash, guests: change.people.count, result: result))
         } catch { throw .notRecorded(error) }
     }
@@ -555,6 +592,7 @@ extension ChangeLedger.Record {
 
 extension ChangeSubmission {
     fileprivate var action: AuditRecord.Action {
+        if undoes != nil { return .undo }
         if asProposal { return .propose }
         return switch change.requests.first {
         case .add, nil: .add
@@ -566,6 +604,14 @@ extension ChangeSubmission {
 }
 
 extension PlannedChange.Step {
+    /// The event that has to be there. Nil for a new one.
+    package var target: PlannedChange.Target? {
+        switch self {
+        case .add: nil
+        case .replace(let target, _, _), .remove(let target, _): target
+        }
+    }
+
     fileprivate var event: EventID {
         switch self {
         case .add(let id, _): id

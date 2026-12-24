@@ -26,7 +26,8 @@ If the program ends in between, the change is *unknown* after the next start. It
 
 - Changes that weren't done count too. So do guests who were taken out, because they hear of it.
 - 10 requests over a limit within an hour, from all agents together, stop all changes. Only the owner can go on.
-- The owner's own undoing isn't limited, and works while changes are stopped.
+- The owner's own undoing isn't limited, and works while changes are stopped. It is a change with a number of its own in the ledger,
+  so it can be undone too.
 - Agents are counted by name. A renamed one starts at zero, but the limits for all still hold.
 
 ## Time
