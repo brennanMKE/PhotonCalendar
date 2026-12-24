@@ -31,15 +31,15 @@ package enum HandOffOutcome<Reply: Sendable>: Sendable {
     case done(Reply)
     /// The agent's key was revoked meanwhile.
     case keyRefused
-    /// It took longer than ``HandOffLimits/time`` and was stopped.
+    /// It took longer than ``HandOffLimits/time``. It was stopped, unless the hand-off finishes what began.
     case tooSlow
     case shuttingDown
 }
 
 /// Takes commands from requests and runs them, so that no request waits for a calendar.
 ///
-/// Requests call ``follow(_:from:)``, which returns at once. One task, ``run()``, owns everything that runs. These
-/// are only commands that change nothing: they are stopped when nobody waits for them any more.
+/// Requests call ``follow(_:from:)``, which returns at once. One task, ``run()``, owns everything that runs. Commands that
+/// only read are stopped when nobody waits for them any more. Those that change something are finished once they began.
 package final class HandOff<Command: Sendable, Reply: Sendable>: Sendable {
     package typealias Outcome = HandOffOutcome<Reply>
 
@@ -57,19 +57,23 @@ package final class HandOff<Command: Sendable, Reply: Sendable>: Sendable {
 
     private let tokens: TokenRegistry
     private let limits: HandOffLimits
+    private let finishes: Bool
     private let clock: any Clock<Duration>
     private let perform: @Sendable (Command, Agent) async -> Reply
     private let queue: BoundedAsyncQueue<Job>
     private let places: Places
 
-    /// - Parameter perform: carries out a command. It must check the role itself, and end soon when it is cancelled.
-    ///   Calls overlap.
+    /// - Parameters:
+    ///   - finishes: whether a command that began goes on when nobody waits for it, when it takes long, and while the server
+    ///     drains. It gets ``HandOffOutcome/tooSlow`` after ``HandOffLimits/time`` all the same.
+    ///   - perform: carries out a command. It must check the role itself, and end soon when it is cancelled. Calls overlap.
     package init(
-        tokens: TokenRegistry, clock: any Clock<Duration> = ContinuousClock(), limits: HandOffLimits = HandOffLimits(),
+        tokens: TokenRegistry, clock: any Clock<Duration> = ContinuousClock(), limits: HandOffLimits = HandOffLimits(), finishes: Bool = false,
         perform: @escaping @Sendable (Command, Agent) async -> Reply
     ) {
         self.tokens = tokens
         self.limits = limits
+        self.finishes = finishes
         self.clock = clock
         self.perform = perform
         queue = BoundedAsyncQueue(capacity: limits.places)
@@ -117,13 +121,31 @@ package final class HandOff<Command: Sendable, Reply: Sendable>: Sendable {
                 group.addTask { await self.carryOut(job) }
                 running += 1
             }
-            group.cancelAll()
+            if !finishes { group.cancelAll() }
         }
         shutDown()
         while let job = queue.tryNext() { end(job, .shuttingDown) }
     }
 
+    private func finish(_ job: Job) async {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                self.end(job, await self.outcome(of: job))
+                return true
+            }
+            group.addTask { [clock, limits] in
+                do { try await clock.sleep(for: limits.time) } catch { return false }
+                // Only for whoever waits. The work goes on.
+                self.end(job, .tooSlow)
+                return false
+            }
+            while let isDone = await group.next(), !isDone {}
+            group.cancelAll()
+        }
+    }
+
     private func carryOut(_ job: Job) async {
+        guard !finishes else { return await finish(job) }
         let ending = await withTaskGroup(of: Ending.self) { group in
             defer { group.cancelAll() }
             group.addTask { .outcome(await self.outcome(of: job)) }

@@ -29,7 +29,8 @@ struct ToolServer {
     let clock = ManualClock()
     let server: TestServer
 
-    init(_ role: Role, more: [Event] = []) throws {
+    /// - Parameter changer: makes what is needed to change events. Without it, nothing can be changed.
+    init(_ role: Role, more: [Event] = [], changer: ((CalendarSetup, ScriptedSource, State, TokenRegistry) -> CalendarChanger)? = nil) throws {
         let calendar = InventedCalendar(around: CivilDate(year: 2027, month: 6, day: 2)!, in: Self.berlin)
         source = ScriptedSource(entries: InventedCalendar.entries, events: calendar.events + more)
         state = State(role)
@@ -44,7 +45,8 @@ struct ToolServer {
             state.records.withLock { $0.append(record) }
         }
         let tokens = TokenRegistry()
-        server = try TestServer(tokens: tokens, service: CalendarService(tokens: tokens, reader: reader, clock: clock))
+        server = try TestServer(
+            tokens: tokens, service: CalendarService(tokens: tokens, reader: reader, changer: changer?(setup, source, state, tokens), clock: clock))
     }
 
     static func role(
@@ -321,6 +323,8 @@ private func title(_ event: [String: Any]) -> String { (event["title"] as? [Stri
         let tools = try ToolServer(ToolServer.role())
         try await tools.run {
             let response = try await tools.server.request("POST", "/calendar/mcp", headers: ToolServer.headers, body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            // Nothing here can change an event, so no tool says that it could.
+            #expect(!response.contains("add_event") && !response.contains(#""readOnlyHint":false"#))
             for name in ["list_calendars", "find_free_time", "list_events", "get_event"] { #expect(response.contains(#""name":"\#(name)""#)) }
             #expect(try await tools.server.request("GET", "/calendar/mcp").hasPrefix("HTTP/1.1 405 "))
             #expect(try await tools.server.request("POST", "/calendar/mcp", body: "{}").hasPrefix("HTTP/1.1 415 "))

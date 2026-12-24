@@ -38,10 +38,10 @@ import Testing
         let handOff: HandOff<String, String>
         let agents: [Agent]
 
-        init(_ change: (inout HandOffLimits) -> Void = { _ in }) throws {
+        init(finishes: Bool = false, _ change: (inout HandOffLimits) -> Void = { _ in }) throws {
             var limits = HandOffLimits()
             change(&limits)
-            handOff = HandOff(tokens: tokens, clock: clock, limits: limits) { [work] command, _ in await work.perform(command) }
+            handOff = HandOff(tokens: tokens, clock: clock, limits: limits, finishes: finishes) { [work] command, _ in await work.perform(command) }
             agents = (0..<40).map { Agent(id: AgentID("agent\($0)"), tokenID: "t\($0)") }
             for agent in agents { try tokens.add(StoredToken(agent: agent, hash: AgentToken.random().hash)) }
         }
@@ -80,6 +80,26 @@ import Testing
             #expect(text(await second.next()) == "did b")
             #expect(text(await first.next()) == "did a")
         }
+    }
+
+    /// A change goes on when nobody waits for it, when it takes long, and while the server drains.
+    @Test func whatChangesSomethingIsFinished() async throws {
+        let setup = try Setup(finishes: true)
+        try await setup.run {
+            let left = try setup.handOff.follow("left", from: setup.agents[0]), slow = try setup.handOff.follow("slow", from: setup.agents[1])
+            await until { setup.work.started.count == 2 }
+            left.leave()
+            await until { setup.clock.sleeperCount == 2 }
+            setup.clock.advance(by: .seconds(30))
+            #expect(text(await slow.next()) == "tooSlow")
+            let last = try setup.handOff.follow("last", from: setup.agents[2])
+            await until { setup.work.started.count == 3 }
+            setup.handOff.shutDown()
+            #expect(throws: HandOffRefusal.closed) { try setup.handOff.follow("new", from: setup.agents[3]) }
+            setup.work.letGo()
+            #expect(text(await last.next()) == "did last")
+        }
+        #expect(setup.work.stopped.isEmpty && setup.work.started.count == 3 && setup.handOff.placesTaken == 0)
     }
 
     @Test func refusedAtOnceWhenFull() async throws {

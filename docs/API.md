@@ -10,7 +10,8 @@ Everything is under `/calendar`, and every request needs `Authorization: Bearer 
 A request from another machine, a web page or a proxy gets 403. Without a valid key, every request gets the same 401.
 
 A tool call is answered at once with an event stream, and its result comes on that stream. If you close the
-connection, the call is stopped. Each agent can have 3 calls waiting, and a call ends after 30 seconds.
+connection, a call that only reads is stopped. Each agent can have 3 calls waiting, and gets an answer after 30 seconds at the
+latest. **A change that began is finished all the same.** Ask for it with `get_change`.
 
 ## Tools
 
@@ -27,6 +28,35 @@ connection, the call is stopped. Each agent can have 3 calls waiting, and a call
 - `notShownToYou` lists what the role hides. It is the same for every event.
 - A private event has only `private`, its calendar and its time.
 - Something outside the role gets the same answer as something that doesn't exist.
+
+## Tools that change events
+
+They are offered only if PhotonCalendar can change something. `serve` can't yet (#0026).
+
+| Tool | Needs | Does |
+|---|---|---|
+| `propose_event` | `propose` | Suggests a new event |
+| `add_event` | `edit` | Adds an event |
+| `change_event` | `edit`, or `propose` with `"propose": true` | Changes the parts that are given. Lists are replaced as a whole |
+| `remove_event` | `edit`, or `propose` with `"propose": true` | Removes an event, or dates of one |
+| `get_change` | | Says what became of an earlier call |
+
+- As soon as other people hear of it, a change needs `invite` instead, and always the owner's approval.
+- Changing and removing also need `read`, because the agent has to see the event.
+- If the event repeats, `dates` must say `this_one`, `this_and_later` or `all`. There is no default.
+- **`key`** is a text that the agent makes up for each change. The same key with the same arguments never makes a second change, for
+  7 days, also after a restart. The same key with other arguments is refused.
+- Without an offset or a `time_zone`, times are on the owner's clock. The last day of whole days is part of the event.
+
+The answer has the `change`, for `get_change`, and its `status`:
+
+| Status | Meaning |
+|---|---|
+| `waiting_for_approval` | Nothing has changed yet. The owner has 24 hours |
+| `being_made` | It isn't finished |
+| `done` | The calendar was changed |
+| `not_done`, `rejected`, `expired`, `cancelled` | It is certain that nothing changed |
+| `unknown` | It may have been changed. It isn't tried again by itself |
 
 ## Try it
 

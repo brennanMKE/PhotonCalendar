@@ -102,7 +102,7 @@ private final class Writer: CalendarWriter {
         do throws(DeskRefusal) { _ = try await body(); return nil } catch { return error }
     }
 
-    private func status(_ id: ChangeID) -> ChangeDesk.Status? { try? desk.status(of: id, for: "helper") }
+    private func status(_ id: ChangeID) async -> ChangeDesk.Status? { try? await desk.status(of: id, for: "helper") }
 
     // MARK: Approval
 
@@ -111,7 +111,8 @@ private final class Writer: CalendarWriter {
         let (id, status) = try await desk.submit(submission(change, "1"))
         #expect(status == .ready)
         let report = try await desk.make(id, through: writer)
-        #expect(report == .init(ending: .done, isRecorded: true) && self.status(id) == .ended(.done))
+        #expect(report == .init(ending: .done, isRecorded: true))
+        #expect(await self.status(id) == .ended(.done))
         #expect(writer.made.withLock { $0 } == [change.steps])
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.make(id, through: writer) } == .alreadyUsed)
         #expect(world.results == ["add allowed", "write allowed", "write done"])
@@ -128,7 +129,7 @@ private final class Writer: CalendarWriter {
             #expect(await refusal { () async throws(DeskRefusal) in try await desk.make(id, through: writer) } == .notApproved)
             #expect(desk.items().map(\.id) == [id] && desk.items().first?.change == change)
             try await desk.approve(OwnerProof(id: id, hash: change.hash))
-            #expect(self.status(id) == .ready)
+            #expect(await self.status(id) == .ready)
             // It works once.
             #expect(await refusal { () async throws(DeskRefusal) in try await desk.approve(OwnerProof(id: id, hash: change.hash)) } == .alreadyUsed)
             #expect(try await desk.make(id, through: writer).ending == .done)
@@ -149,12 +150,13 @@ private final class Writer: CalendarWriter {
         ] {
             #expect(await refusal { () async throws(DeskRefusal) in try await desk.approve(OwnerProof(id: id, hash: other.hash)) } == .otherChange)
         }
-        #expect(status(id) == .waitingForApproval)
+        #expect(await status(id) == .waitingForApproval)
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.approve(OwnerProof(id: ChangeID("x"), hash: change.hash)) } == .notFound)
         // The event was changed after the approval: the provider says so, and that was the only attempt.
         try await desk.approve(OwnerProof(id: id, hash: change.hash))
         let result = try await desk.make(id, through: Writer(WriteResult(.notDone, problem: .changedMeanwhile)))
-        #expect(result.ending == .notDone(.changedMeanwhile) && status(id) == .ended(.notDone(.changedMeanwhile)))
+        #expect(result.ending == .notDone(.changedMeanwhile))
+        #expect(await status(id) == .ended(.notDone(.changedMeanwhile)))
         #expect(world.results.last == "write failed(changedMeanwhile)")
     }
 
@@ -162,17 +164,18 @@ private final class Writer: CalendarWriter {
         let writer = Writer(), change = try adding(guests: ["kim@example.com"])
         let (late, _) = try await desk.submit(submission(change, "1"))
         clock.pass(minutes: 24 * 60)
-        #expect(status(late) == .ended(.expired) && desk.items().isEmpty)
+        #expect(await status(late) == .ended(.expired) && desk.items().isEmpty)
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.approve(OwnerProof(id: late, hash: change.hash)) } == .expired)
         // Another date on the computer's clock helps nothing.
         clock.setDate(byHours: -48)
-        #expect(status(late) == .ended(.expired))
+        #expect(await status(late) == .ended(.expired))
         clock.setDate(byHours: 48)
         let (id, _) = try await desk.submit(submission(change, "2"))
         try await desk.approve(OwnerProof(id: id, hash: change.hash))
         clock.pass(minutes: 15)
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.make(id, through: writer) } == .expired)
-        #expect(writer.count == 0 && status(id) == .ended(.expired) && world.results.contains("expire done"))
+        #expect(writer.count == 0 && world.results.contains("expire done"))
+        #expect(await status(id) == .ended(.expired))
     }
 
     // MARK: Checked again at the end
@@ -186,7 +189,7 @@ private final class Writer: CalendarWriter {
             let (id, _) = try await desk.submit(submission(try adding(), "\(expected)"))
             world.setRole(role)
             #expect(await refusal { () async throws(DeskRefusal) in try await desk.make(id, through: writer) } == expected)
-            #expect(status(id) == .ended(.refused(expected)))
+            #expect(await status(id) == .ended(.refused(expected)))
         }
         // The key is revoked in the last moment, after the permit.
         world.setRole(try Self.role([.read, .edit]))
@@ -210,7 +213,7 @@ private final class Writer: CalendarWriter {
         world.logFails.store(true, ordering: .sequentiallyConsistent)
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.submit(submission(change, "2")) } == .notRecorded(.tooLong(limit: 0)))
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.approve(OwnerProof(id: id, hash: change.hash)) } == .notRecorded(.tooLong(limit: 0)))
-        #expect(status(id) == .waitingForApproval && desk.items().count == 1)
+        #expect(await status(id) == .waitingForApproval && desk.items().count == 1)
         world.logFails.store(false, ordering: .sequentiallyConsistent)
         try await desk.approve(OwnerProof(id: id, hash: change.hash))
         world.logFails.store(true, ordering: .sequentiallyConsistent)
@@ -225,14 +228,15 @@ private final class Writer: CalendarWriter {
         let desk = desk, writer = Writer(), change = try adding(guests: ["kim@example.com"])
         let (id, _) = try await desk.submit(submission(change, "1"))
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.cancel(id, by: "other") } == .notFound)
-        #expect((try? desk.status(of: id, for: "other")) == nil)
+        #expect(await refusal { () async throws(DeskRefusal) in try await desk.status(of: id, for: "other") } == .notFound)
         #expect(try await desk.cancel(id, by: "helper") == .removed)
-        #expect(status(id) == .ended(.cancelled))
+        #expect(await status(id) == .ended(.cancelled))
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.approve(OwnerProof(id: id, hash: change.hash)) } == .alreadyUsed)
         // While it is being made.
         let (second, _) = try await desk.submit(submission(try adding(), "2"))
         let report = try await desk.make(second, through: Writer { _ = try? await desk.reject(second) })
-        #expect(report.ending == .notDone(.heldBack) && status(second) == .ended(.rejected))
+        #expect(report.ending == .notDone(.heldBack))
+        #expect(await status(second) == .ended(.rejected))
         #expect(writer.count == 0)
     }
 
@@ -256,12 +260,17 @@ private final class Writer: CalendarWriter {
         let (failed, _) = try await desk.submit(submission(try adding(), "3"))
         _ = try await desk.make(failed, through: Writer(WriteResult(.notDone, problem: .source(.unavailable))))
         let retried = try await desk.submit(submission(try adding(), "3"))
-        #expect(retried.id != failed && retried.status == .ready)
+        #expect(retried.id == failed && retried.status == .ready)
         // After a restart the ledger still knows.
         let other = ChangeDesk(ledger: ledger, settings: .init(), clock: clock.clock, write: { _ in }, authorize: { [world] _ in
             world.role.withLock { $0 }.map { ChangeAuthority(role: $0, known: KnownPeople()) }
         })
         #expect(await refusal { () async throws(DeskRefusal) in try await other.submit(submission(try! adding(), "2")) } == .ledger(.repeated(.unknown, change: 1)))
+        #expect(try await other.status(of: done, for: "helper") == .ended(.unknown))
+        #expect(await refusal { () async throws(DeskRefusal) in try await other.status(of: done, for: "other") } == .notFound)
+        #expect(try await other.earlier(ChangeOperation(id: words("helper2"), content: words("2"))) == .ended(.unknown))
+        #expect(await refusal { () async throws(DeskRefusal) in try await other.earlier(ChangeOperation(id: words("helper2"), content: words("x"))) } == .keyReused)
+        #expect(try await other.earlier(ChangeOperation(id: words("helper3"), content: words("3"))) == nil)
     }
 
     @Test func manyAtOnce() async throws {

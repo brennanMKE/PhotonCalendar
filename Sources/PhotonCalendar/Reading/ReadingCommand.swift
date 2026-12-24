@@ -26,6 +26,20 @@ package struct CalendarSetup: Sendable, Equatable {
     }
 }
 
+extension CalendarSetup {
+    func view(of date: EventDate?, in name: CalendarName, _ role: Role, _ now: Instant) -> Result<EventView, Refusal> {
+        // Whether it is shared or writable doesn't matter for reading.
+        role.view(of: date, in: CalendarFacts(name: name, isShared: true, isWritable: false), known: known, now: now)
+    }
+
+    /// Whether the role would see an event with unknown dates if it took place now.
+    func canSee(_ event: Event, in name: CalendarName, _ role: Role, _ now: Instant) -> Bool {
+        guard let time = ZonedTime(now, in: zone).flatMap({ EventTime.timed(start: $0, end: $0) }) else { return false }
+        if case .success(.event) = view(of: EventDate(event: event, time: time, key: nil), in: name, role, now) { return true }
+        return false
+    }
+}
+
 /// What an agent wants to know.
 package enum ReadingCommand: Sendable, Equatable {
     case calendars

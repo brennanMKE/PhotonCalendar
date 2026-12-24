@@ -74,10 +74,10 @@ struct Arguments {
         }
     }
 
-    func texts(_ name: StaticString, limit: Int) throws(ArgumentProblem) -> [String]? {
+    func texts(_ name: StaticString, atLeast least: Int = 1, limit: Int) throws(ArgumentProblem) -> [String]? {
         guard let content = content(name) else { return nil }
-        let problem = ArgumentProblem(text: "\"\(name)\" must be a list of 1 to \(limit) strings.")
-        guard case .array(let elements) = content, 1...limit ~= elements.count else { throw problem }
+        let problem = ArgumentProblem(text: "\"\(name)\" must be a list of \(least) to \(limit) strings.")
+        guard case .array(let elements) = content, least...limit ~= elements.count else { throw problem }
         var texts: [String] = []
         for element in elements {
             guard case .string(let bytes) = element.content else { throw problem }

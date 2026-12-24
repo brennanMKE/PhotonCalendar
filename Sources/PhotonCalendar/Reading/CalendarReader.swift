@@ -97,12 +97,12 @@ package struct CalendarReader: Sendable {
                 date = try list.date(of: id, key: key)
             } catch {
                 // Only an agent that can see the event may know that there is something wrong with it.
-                guard let event = list.events.first(where: { $0.id == id }), canSee(event, in: entry.name, role, now) else {
+                guard let event = list.events.first(where: { $0.id == id }), setup.canSee(event, in: entry.name, role, now) else {
                     throw .refused(.notFound)
                 }
                 throw .source(.unreadable)
             }
-            return .event(ListedEvent(calendar: entry.name, view: try permitted(view(of: date, in: entry.name, role, now))))
+            return .event(ListedEvent(calendar: entry.name, view: try permitted(setup.view(of: date, in: entry.name, role, now))))
         }
     }
 
@@ -114,10 +114,10 @@ package struct CalendarReader: Sendable {
             isCut = isCut || list.isCut || expansion.isCut
             // Hidden events are left out before anything is counted.
             for date in expansion.dates {
-                guard case .success(let view) = view(of: date, in: entry.name, role, now) else { continue }
+                guard case .success(let view) = setup.view(of: date, in: entry.name, role, now) else { continue }
                 found.append((date.time.span(daysIn: setup.zone).start, ListedEvent(calendar: entry.name, view: view)))
             }
-            unclear += expansion.unclear.count { canSee($0, in: entry.name, role, now) }
+            unclear += expansion.unclear.count { setup.canSee($0, in: entry.name, role, now) }
         }
         found.sort { $0.start < $1.start }
         return .events(LimitedList(found.map(\.event), limit: Limit.events, isCut: isCut), in: entries.map(\.name), range: range, unclear: unclear)
@@ -152,18 +152,6 @@ package struct CalendarReader: Sendable {
         }
         guard !entries.isEmpty else { throw .refused(.calendarNotAllowed) }
         return entries
-    }
-
-    private func view(of date: EventDate?, in name: CalendarName, _ role: Role, _ now: Instant) -> Result<EventView, Refusal> {
-        // Whether it is shared or writable doesn't matter for reading.
-        role.view(of: date, in: CalendarFacts(name: name, isShared: true, isWritable: false), known: setup.known, now: now)
-    }
-
-    /// Whether the role would see an event with unknown dates if it took place now.
-    private func canSee(_ event: Event, in name: CalendarName, _ role: Role, _ now: Instant) -> Bool {
-        guard let time = ZonedTime(now, in: setup.zone).flatMap({ EventTime.timed(start: $0, end: $0) }) else { return false }
-        if case .success(.event) = view(of: EventDate(event: event, time: time, key: nil), in: name, role, now) { return true }
-        return false
     }
 
     // MARK: The provider and the record

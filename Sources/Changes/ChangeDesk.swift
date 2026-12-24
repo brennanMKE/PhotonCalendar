@@ -6,11 +6,12 @@ import HTTPCore
 package import Policy
 import Synchronization
 
-/// Names a change on the desk. Random, so that nobody can guess one.
+/// Names a change on the desk. The same command always has the same one, so it also finds a change in the ledger. It is no
+/// secret: an agent only gets what it asked for itself, and an approval needs the hash too.
 package struct ChangeID: Sendable, Hashable, CustomStringConvertible {
     package let description: String
 
-    init() { description = RandomID.bytes().map { String($0 >> 4, radix: 16) + String($0 & 15, radix: 16) }.joined() }
+    package init(_ operation: ChangeOperation) { description = String(SHA256.hex(operation.id).prefix(32)) }
     /// From an agent or the owner. It may name nothing.
     package init(_ text: String) { description = text }
 }
@@ -213,10 +214,12 @@ package final class ChangeDesk: Sendable {
     /// Checks the change and keeps it. The same command again gives the change that is here already.
     package func submit(_ submission: ChangeSubmission) async throws(DeskRefusal) -> (id: ChangeID, status: Status) {
         await removeExpired()
-        let id = ChangeID()
+        let id = ChangeID(submission.operation)
+        var hasPlace = false
         do throws(DeskRefusal) {
             let (authority, needsApproval) = try decide(submission)
-            if let earlier = try takePlace(id, submission) { return earlier }
+            if let earlier = try takePlace(id, submission) { return (id, earlier) }
+            hasPlace = true
             if let refusal = await ledger.refusal(of: permitRequest(submission, authority)) { throw .ledger(refusal) }
             try await record(submission.action, .allowed, submission)
             let now = self.now
@@ -228,32 +231,46 @@ package final class ChangeDesk: Sendable {
                 return (id, needsApproval ? .waitingForApproval : .ready)
             }
         } catch {
-            state.withLock { $0.entries[id] = nil }
+            if hasPlace { state.withLock { $0.entries[id] = nil } }
             await noteRefusal(error, submission.action, submission)
             throw error
         }
     }
 
-    /// - Returns: the change that the same command made before, if there is one.
-    private func takePlace(_ id: ChangeID, _ submission: ChangeSubmission) throws(DeskRefusal) -> (id: ChangeID, status: Status)? {
+    /// What became of the same command before. Nil if it is a new one, or if nothing came of it, so that it may be tried again.
+    package func earlier(_ operation: ChangeOperation) async throws(DeskRefusal) -> Status? {
+        let now = self.now
+        if let status = try change({ (state) throws(DeskRefusal) in try earlier(operation, in: state, at: now) }) { return status }
+        guard let record = try await record(of: ChangeID(operation)) else { return nil }
+        guard record.operation.content == operation.content else { throw .keyReused }
+        return record.outcome == .notDone ? nil : record.status
+    }
+
+    private func earlier(_ operation: ChangeOperation, in state: State, at now: Int64) throws(DeskRefusal) -> Status? {
+        let id = ChangeID(operation)
+        if let entry = state.entries[id] {
+            guard entry.submission.operation == operation else { throw .keyReused }
+            guard entry.phase != .arriving else { throw .beingChecked }
+            return status(entry, at: now)
+        }
+        guard let ended = state.ended.last(where: { $0.id == id }) else { return nil }
+        guard ended.operation == operation else { throw .keyReused }
+        return switch ended.ending {
+        // What the owner turned down isn't asked again under the same key.
+        case .done, .unknown, .rejected: .ended(ended.ending)
+        case .notDone, .expired, .cancelled, .refused: nil
+        }
+    }
+
+    private func record(of id: ChangeID) async throws(DeskRefusal) -> ChangeLedger.Record? {
+        do throws(LedgerError) { return try await ledger.status().changes.last { ChangeID($0.operation) == id } } catch { throw .ledger(.ledger(error)) }
+    }
+
+    private func takePlace(_ id: ChangeID, _ submission: ChangeSubmission) throws(DeskRefusal) -> Status? {
         let now = self.now
         return try change { (state) throws(DeskRefusal) in
-            var agents = 0
-            for (other, entry) in state.entries {
-                if entry.submission.submitter.agent == submission.submitter.agent { agents += 1 }
-                guard entry.submission.operation.id == submission.operation.id else { continue }
-                guard entry.submission.operation.content == submission.operation.content else { throw .keyReused }
-                guard entry.phase != .arriving else { throw .beingChecked }
-                return (other, status(entry, at: now))
-            }
-            for ended in state.ended.reversed() where ended.operation.id == submission.operation.id {
-                guard ended.operation.content == submission.operation.content else { throw .keyReused }
-                switch ended.ending {
-                // What the owner turned down isn't asked again under the same key.
-                case .done, .unknown, .rejected: return (ended.id, .ended(ended.ending))
-                case .notDone, .expired, .cancelled, .refused: break
-                }
-            }
+            if let earlier = try earlier(submission.operation, in: state, at: now) { return earlier }
+            let agents = state.entries.values.count { $0.submission.submitter.agent == submission.submitter.agent }
             guard state.entries.count < settings.changes, agents < settings.changesPerAgent else { throw .tooManyWaiting }
             state.entries[id] = Entry(submission: submission, since: now)
             return nil
@@ -261,13 +278,17 @@ package final class ChangeDesk: Sendable {
     }
 
     /// What became of a change. Throws ``DeskRefusal/notFound`` for a change of another agent too.
-    package func status(of id: ChangeID, for agent: String) throws(DeskRefusal) -> Status {
+    ///
+    /// After a restart, only changes that began to be made are still known.
+    package func status(of id: ChangeID, for agent: String) async throws(DeskRefusal) -> Status {
         let now = self.now
-        return try change { (state) throws(DeskRefusal) in
+        let known = state.withLock { state -> Status? in
             if let entry = state.entries[id], entry.submission.submitter.agent == agent, entry.phase != .arriving { return status(entry, at: now) }
-            guard let ended = state.ended.last(where: { $0.id == id && $0.agent == agent }) else { throw .notFound }
-            return .ended(ended.ending)
+            return state.ended.last { $0.id == id && $0.agent == agent }.map { .ended($0.ending) }
         }
+        if let known { return known }
+        guard let record = try await record(of: id), record.agent == agent else { throw .notFound }
+        return record.status
     }
 
     /// Takes a change back. Throws ``DeskRefusal/notFound`` for a change of another agent too.
@@ -510,6 +531,17 @@ package final class ChangeDesk: Sendable {
     private func noteRefusal(_ refusal: DeskRefusal, _ action: AuditRecord.Action, _ submission: ChangeSubmission) async {
         guard let reason = AuditRecord.Reason(refusal) else { return }
         try? await record(action, .refused(reason), submission)
+    }
+}
+
+extension ChangeLedger.Record {
+    fileprivate var status: ChangeDesk.Status {
+        switch outcome {
+        case nil: .beingMade
+        case .done: .ended(.done)
+        case .notDone: .ended(.notDone(nil))
+        case .unknown: .ended(.unknown)
+        }
     }
 }
 

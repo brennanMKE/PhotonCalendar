@@ -46,10 +46,10 @@ extension [JSONOutput.Member] {
     }
 }
 
-extension ReadingReply {
-    /// What the model gets: a result, or a text that says why there is none.
-    enum Told { case result(JSONOutput), problem(String) }
+/// What the model gets: a result, or a text that says why there is none.
+enum Told { case result(JSONOutput), problem(String) }
 
+extension ReadingReply {
     func told(in zone: Zone) -> Told {
         let zoneMember = JSONOutput.Member("timeZone", .string(zone.name))
         switch self {
@@ -186,7 +186,7 @@ extension Refusal.Answer {
 }
 
 extension SourceError {
-    fileprivate var textForModel: String {
+    var textForModel: String {
         switch self {
         case .unavailable: "The calendar can't be reached now. Try again later."
         case .loginRefused: "The calendar doesn't accept PhotonCalendar's login any more. Tell the owner."

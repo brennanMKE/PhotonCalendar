@@ -210,6 +210,7 @@ package final class ChangeLedger: Sendable {
         package let agent: String?
         package let calendar: CalendarID
         package let hash: SIMD8<UInt32>
+        package let operation: ChangeOperation
         /// Seconds since 1970.
         package let wall: Int
         /// Nil while it is being made.
@@ -235,7 +236,7 @@ package final class ChangeLedger: Sendable {
             let book = try book(bytes)
             return Status(stop: book.stop, changes: book.entries.map { entry in
                 Record(
-                    id: entry.id, agent: entry.agent, calendar: entry.calendar, hash: entry.hash, wall: entry.wall, outcome: entry.outcome, undoes: entry.undoes,
+                    id: entry.id, agent: entry.agent, calendar: entry.calendar, hash: entry.hash, operation: entry.operation, wall: entry.wall, outcome: entry.outcome, undoes: entry.undoes,
                     steps: entry.steps, versions: entry.versions)
             })
         }

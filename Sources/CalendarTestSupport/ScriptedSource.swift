@@ -31,6 +31,12 @@ package final class ScriptedSource: CalendarSource {
     /// How many calls are waiting because of ``stall()``.
     package var stalledCount: Int { state.withLock { $0.stalled.count } }
 
+    /// All events as they are now.
+    package var events: [Event] { state.withLock { $0.events } }
+
+    /// Changes the calendar, as its owner or an approved change does.
+    package func change(_ body: (inout [Event]) -> Void) { state.withLock { body(&$0.events) } }
+
     /// Every call fails like this from now on, or works again.
     package func fail(with error: SourceError?) { state.withLock { $0.failure = error } }
 
