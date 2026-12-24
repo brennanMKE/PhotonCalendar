@@ -187,6 +187,15 @@ private let title = edits { $0.title = "New" }
         }
     }
 
+    /// An event that the server can't give isn't gone.
+    @Test func aServerThatBreaksDown() async throws {
+        try await run { maker in
+            server.failChanges(.breakDown)
+            let result = try await maker.remove("lunch", scope: nil)
+            #expect(result.outcome == .unknown && server.files(in: "home").contains("lunch.ics"))
+        }
+    }
+
     @Test func refusals() async throws {
         try await run { maker in
             let change = try PlannedChange.changing(await maker.event("lunch"), title, scope: nil, newID: EventID(newID)!)

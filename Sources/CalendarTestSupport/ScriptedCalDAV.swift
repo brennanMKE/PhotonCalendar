@@ -25,6 +25,8 @@ package final class ScriptedCalDAV: HTTPHandler {
         case hangUp
         /// Does what was asked, but the answer gets lost.
         case hangUpAfterwards
+        /// Does nothing, and can't give any event either from now on.
+        case breakDown
     }
 
     /// Somebody but the owner heard of a change.
@@ -52,6 +54,7 @@ package final class ScriptedCalDAV: HTTPHandler {
         var isLoginValid = true
         /// Says that there is more.
         var isCut = false
+        var isBroken = false
         var tellsGuests = true
     }
     private let state = Mutex(State())
@@ -110,6 +113,9 @@ package final class ScriptedCalDAV: HTTPHandler {
             return response
         case .text(let text)?: return Self.answer(207, text)
         case .hangUp?: throw CancellationError()
+        case .breakDown?:
+            state.withLock { $0.isBroken = true }
+            throw CancellationError()
         case .hangUpAfterwards?:
             _ = answer(seen)
             throw CancellationError()
@@ -166,6 +172,7 @@ package final class ScriptedCalDAV: HTTPHandler {
             let parts = request.path.dropFirst(Self.home.count).split(separator: "/", omittingEmptySubsequences: false).map { Self.decoded(String($0)) }
             guard parts.count == 2, let files = state.files[parts[0]] else { return Self.answer(404) }
             func item(_ name: String) -> String {
+                if state.isBroken { return "<d:response><d:href>\(request.path + Self.encoded(name))</d:href><d:status>HTTP/1.1 500 Internal Server Error</d:status></d:response>" }
                 let file = files[name]!, isWhole = request.method == "REPORT"
                 return response(request.path + Self.encoded(name), "<d:getetag>\(file.version)</d:getetag>" + (isWhole ? "<cal:calendar-data>\(Self.escaped(file.text))</cal:calendar-data>" : ""))
             }

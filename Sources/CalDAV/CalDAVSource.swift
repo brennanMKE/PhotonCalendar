@@ -208,7 +208,11 @@ package final class CalDAVSource: CalendarSource {
             <C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop>\
             <D:href>\(XMLElement.escaped(path.target))</D:href></C:calendar-multiget>
             """)
-        guard let item = list.items.first(where: { $0.path == path && $0.property("calendar-data", .calDAV) != nil }) else { return nil }
+        guard let item = list.items.first(where: { $0.path == path }) else {
+            // Only if the server says that there is none. It may just not be able to give it now.
+            if list.isCut { throw .unreadable }
+            return nil
+        }
         let reader = try await reader(for: calendar)
         guard let (object, version) = Stored.parts(item), let events = try? reader.events(in: object, id: id, version: version) else { throw .unreadable }
         return Stored(id: id, place: CalDAVPlace(host: folder.host, path: path), calendar: object, version: version, events: events, reader: reader)
