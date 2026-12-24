@@ -24,6 +24,16 @@ package struct Zone: Sendable, Hashable, CustomStringConvertible {
         self.data = data
     }
 
+    /// Whether the system has data about time zones, by a few dates that are known. Without it a zone may be missing, or
+    /// be taken for UTC, and then every time would be wrong.
+    package static func hasData(offset: (_ zone: String, Instant) -> Int? = { Zone($0)?.secondsFromUTC(at: $1) }) -> Bool {
+        // 2026-01-15 and 2026-07-15, noon in UTC.
+        let winter = Instant(secondsSince1970: 1_768_478_400), summer = Instant(secondsSince1970: 1_784_116_800)
+        return [("Europe/Berlin", 3600, 7200), ("America/Los_Angeles", -28_800, -25_200), ("Asia/Kolkata", 19_800, 19_800)].allSatisfy { zone, one, other in
+            offset(zone, winter) == one && offset(zone, summer) == other
+        }
+    }
+
     package func secondsFromUTC(at instant: Instant) -> Int {
         data.secondsFromGMT(for: Date(timeIntervalSince1970: Double(instant.secondsSince1970)))
     }

@@ -149,4 +149,12 @@ extension CivilTime {
         #expect(try !span(10, 10).overlaps(span(0, 10)))
         #expect(TimeSpan(from: .init(secondsSince1970: 1), to: .init(secondsSince1970: 0)) == nil)
     }
+
+    /// Whether the system knows time zones at all.
+    @Test func missingZones() {
+        #expect(Zone.hasData())
+        #expect(!Zone.hasData { _, _ in nil } && !Zone.hasData { _, _ in 0 })
+        // Without summer time.
+        #expect(!Zone.hasData { zone, _ in ["Europe/Berlin": 3600, "America/Los_Angeles": -28_800, "Asia/Kolkata": 19_800][zone] })
+    }
 }

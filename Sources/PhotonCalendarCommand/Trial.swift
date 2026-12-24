@@ -14,6 +14,7 @@ struct Trial {
     ///   - showsStrangers: also shows the event from somebody unknown, which has instructions for agents in it.
     ///   - show: gets a line for each record that would be in the audit log.
     init(zone: Zone, showsStrangers: Bool = false, show: @escaping @Sendable (String) -> Void) throws {
+        guard Zone.hasData() else { throw OwnFolder.Problem.noTimeZones }
         let now: @Sendable () -> Instant = { Instant(secondsSince1970: Int(Date().timeIntervalSince1970.rounded(.down))) }
         guard let today = zone.civilTime(at: now())?.date else { throw CocoaError(.featureUnsupported) }
         let agent = Agent(id: AgentID("trial"), tokenID: "trial")

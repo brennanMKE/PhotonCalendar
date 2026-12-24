@@ -139,11 +139,14 @@ package struct OwnFolder: Sendable {
 
     package enum Problem: Error, Sendable, Hashable, CustomStringConvertible {
         case noConfiguration
+        /// Every zone in the file would look wrong.
+        case noTimeZones
         case configuration(PrivateFileError)
 
         package var description: String {
             switch self {
             case .noConfiguration: "there is no \(OwnFolder.configurationName) in it"
+            case .noTimeZones: "this system has no data about time zones, or it is damaged; on Linux install the package tzdata"
             case .configuration(let problem): "\(OwnFolder.configurationName) can't be used: \(problem)"
             }
         }
@@ -164,6 +167,7 @@ package struct OwnFolder: Sendable {
     package func stopChanges() async throws(LedgerError) { try await ledger.stop() }
 
     package func check() throws(Problem) -> ConfigurationCheck {
+        guard Zone.hasData() else { throw .noTimeZones }
         let bytes: [UInt8]?
         do { bytes = try PrivateFile(folder: path, name: Self.configurationName, limit: 1024 * 1024).read() } catch { throw .configuration(error) }
         guard let bytes else { throw .noConfiguration }
