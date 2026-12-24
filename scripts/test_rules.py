@@ -15,8 +15,9 @@ GOOD = {
     "products": [{"name": "PhotonCalendar", "targets": ["PhotonCalendar"]}],
     "targets": [
         target("CalendarCore"), target("JSON"), target("Policy", "CalendarCore"), target("AuditLog", "CalendarCore"),
-        target("Changes", "Policy", "AuditLog"), target("GoogleCalendar", "Changes"),
-        target("AgentInterface", "Policy"), target("PhotonCalendar", "GoogleCalendar", "AgentInterface"),
+        target("Changes", "Policy", "AuditLog"), target("GoogleCalendar", "Changes", "ProviderHTTP"),
+        target("CalDAV", "Changes", "ProviderHTTP"), target("ProviderHTTP", "CalendarCore"),
+        target("AgentInterface", "Policy"), target("PhotonCalendar", "GoogleCalendar", "CalDAV", "AgentInterface"),
         target("PhotonCalendarCommand", "PhotonCalendar", "CalendarTestSupport", kind="executable"),
         target("CalendarTestSupport", "CalendarCore"),
         target("GoogleCalendarTests", "GoogleCalendar", "CalendarTestSupport", kind="test"),

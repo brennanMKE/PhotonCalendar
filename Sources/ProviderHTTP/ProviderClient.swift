@@ -1,43 +1,66 @@
-import HTTPClient
-import HTTPCore
+package import HTTPClient
+package import HTTPCore
 import NetworkTransport
+import Synchronization
 
-/// The only two hosts that PhotonCalendar's Google code talks to.
-package enum GoogleHost: String, Sendable, Hashable, CaseIterable {
-    /// The Calendar API.
-    case calendar = "www.googleapis.com"
-    /// Where a login is exchanged, refreshed and revoked.
-    case signIn = "oauth2.googleapis.com"
+/// Where a provider is reached, always over HTTPS.
+package struct ProviderHost: Sendable, Hashable {
+    /// In small letters.
+    package let name: String
+    package let port: Int
+
+    /// Nil if it isn't a name with at least two parts, or an address in brackets.
+    package init?(_ name: String, port: Int = 443) {
+        let name = name.lowercased(), parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard 1...253 ~= name.utf8.count, 1...65_535 ~= port, parts.count >= 2, parts.allSatisfy({ part in
+            1...63 ~= part.utf8.count && part.first != "-" && part.last != "-" && part.utf8.allSatisfy { byte in
+                switch byte {
+                case 0x30...0x39, 0x61...0x7A, 0x2D: true
+                default: false
+                }
+            }
+        }) else { return nil }
+        self.name = name
+        self.port = port
+    }
+
+    var header: String { port == 443 ? name : "\(name):\(port)" }
 }
 
-/// One request to Google.
-struct ProviderRequest: Sendable, Equatable {
-    let method: HTTPMethod
+/// One request to a provider.
+package struct ProviderRequest: Sendable, Equatable {
+    package let method: HTTPMethod
     /// The path and query. Whatever isn't fixed in it must be encoded: see ``encoded(_:)``.
-    let target: String
-    /// The access token, only ever sent in the header for it.
-    var token: Secret?
+    package let target: String
+    /// The login, only ever sent in the header for it.
+    package var token: Secret?
+    /// How ``token`` is meant: `Bearer` or `Basic`.
+    package var scheme: StaticString = "Bearer"
     /// The version that an event must still have.
-    var ifMatch: String?
-    var body: ByteBuffer?
-    var contentType: StaticString = "application/json"
+    package var ifMatch: String?
+    /// Only if there is nothing at this address yet.
+    package var isForNew = false
+    /// For WebDAV: whether what is in a folder is meant too (1), or only the folder (0).
+    package var depth: Int?
+    package var body: ByteBuffer?
+    package var contentType: StaticString = "application/json"
     /// Whether it may change something, so that it must never be sent twice by itself.
-    let isChange: Bool
+    package let isChange: Bool
 
-    /// - Parameter onlyAsks: for a `POST` that changes nothing.
-    init(_ method: HTTPMethod, _ target: String, onlyAsks: Bool = false) {
+    /// - Parameter onlyAsks: for a method that could change something, but doesn't here.
+    package init(_ method: HTTPMethod, _ target: String, onlyAsks: Bool = false) {
         self.method = method
         self.target = target
         isChange = method != .get && !onlyAsks
     }
 
-    static func == (a: Self, b: Self) -> Bool {
-        a.method == b.method && a.target == b.target && a.token == b.token && a.ifMatch == b.ifMatch
+    package static func == (a: Self, b: Self) -> Bool {
+        a.method == b.method && a.target == b.target && a.token == b.token && a.ifMatch == b.ifMatch && a.isForNew == b.isForNew && a.depth == b.depth
             && a.body.map { $0.readableView.string(in: $0) } == b.body.map { $0.readableView.string(in: $0) }
     }
 
     /// Text for one part of a path or query: everything but the plainest characters is written as `%XX`.
-    static func encoded(_ text: String) -> String {
+    package static func encoded(_ text: String) -> String {
         let digits = Array("0123456789ABCDEF".utf8)
         var bytes: [UInt8] = []
         for byte in text.utf8 {
@@ -51,18 +74,20 @@ struct ProviderRequest: Sendable, Equatable {
 
     /// An id as one part of a path. Nil for `.` and `..`, which are steps in a path even when they are encoded: an event
     /// with such an id would stand for its whole calendar.
-    static func segment(_ id: String) -> String? { id.isEmpty || id == "." || id == ".." ? nil : encoded(id) }
+    package static func segment(_ id: String) -> String? { id.isEmpty || id == "." || id == ".." ? nil : encoded(id) }
 }
 
-struct ProviderAnswer: Sendable {
-    let status: Int
+package struct ProviderAnswer: Sendable {
+    package let status: Int
     /// Seconds, if the host said how long to wait.
-    var retryAfter: Int?
-    let body: ByteBuffer
+    package var retryAfter: Int?
+    /// The `ETag`.
+    package var version: String?
+    package let body: ByteBuffer
 }
 
 /// Why there is no answer. For a change the difference matters.
-enum ProviderFailure: Error, Sendable, Hashable {
+package enum ProviderFailure: Error, Sendable, Hashable {
     /// Nothing was sent, so nothing was done.
     case notSent
     /// The request, or a part of it, was sent. It may have been carried out.
@@ -73,8 +98,8 @@ enum ProviderFailure: Error, Sendable, Hashable {
 }
 
 /// What carries requests to a host. Tests have their own.
-protocol ProviderConnection: Sendable {
-    func send(_ request: ProviderRequest, to host: GoogleHost) async throws(ProviderFailure) -> ProviderAnswer
+package protocol ProviderConnection: Sendable {
+    func send(_ request: ProviderRequest, to host: ProviderHost) async throws(ProviderFailure) -> ProviderAnswer
 }
 
 /// Text that must never be shown or logged: a login or a part of one.
@@ -95,16 +120,19 @@ package struct Secret: Sendable, Hashable, CustomStringConvertible, CustomDebugS
     package var customMirror: Mirror { Mirror(self, children: [:]) }
 }
 
-/// Sends requests over HTTPS to Google's hosts and nowhere else.
+/// Sends requests over HTTPS to the provider's hosts.
 ///
 /// It follows no redirects and keeps no cookies and no cache. A request that may change something gets a connection of
 /// its own and is never repeated here.
 package final class ProviderClient: ProviderConnection {
     package enum Limit {
-        static let body = 8 * 1024 * 1024
+        package static let body = 8 * 1024 * 1024
+        /// One provider has only a few.
+        static let hosts = 4
     }
 
-    private let clients: [GoogleHost: HTTPClient]
+    private let clients = Mutex<[ProviderHost: HTTPClient]>([:])
+    private let endpoint: @Sendable (ProviderHost) -> HTTPClientEndpoint
     private let clock: any Clock<Duration>
     private let time: Duration
 
@@ -112,7 +140,7 @@ package final class ProviderClient: ProviderConnection {
     package static func overHTTPS() -> ProviderClient? {
         #if canImport(Network)
         // The system checks the certificates, and the name in them.
-        return ProviderClient { host in .tls(host: host.rawValue, port: 443, configuration: TLSClientConfiguration(serverName: host.rawValue)) }
+        return ProviderClient { host in .tls(host: host.name, port: UInt16(host.port), configuration: TLSClientConfiguration(serverName: host.name)) }
         #else
         return nil
         #endif
@@ -121,19 +149,29 @@ package final class ProviderClient: ProviderConnection {
     /// - Parameters:
     ///   - time: longest time for one request and its whole answer.
     ///   - endpoint: where a host is. Only tests give something other than the host itself.
-    init(time: Duration = .seconds(25), clock: any Clock<Duration> = ContinuousClock(), endpoint: (GoogleHost) -> HTTPClientEndpoint) {
-        let configuration = HTTPClientConfiguration(
-            connectTimeout: .seconds(10), responseTimeout: .seconds(20), readTimeout: .seconds(10), maxResponseBodySize: Limit.body, maxIdleConnections: 2)
-        clients = Dictionary(uniqueKeysWithValues: GoogleHost.allCases.map { ($0, HTTPClient(endpoint: endpoint($0), configuration: configuration)) })
+    package init(time: Duration = .seconds(25), clock: any Clock<Duration> = ContinuousClock(), endpoint: @escaping @Sendable (ProviderHost) -> HTTPClientEndpoint) {
+        self.endpoint = endpoint
         self.clock = clock
         self.time = time
     }
 
-    /// Closes the connections that nobody uses.
-    package func close() async { for client in clients.values { await client.close() } }
+    private func client(for host: ProviderHost) -> HTTPClient? {
+        let configuration = HTTPClientConfiguration(
+            connectTimeout: .seconds(10), responseTimeout: .seconds(20), readTimeout: .seconds(10), maxResponseBodySize: Limit.body, maxIdleConnections: 2)
+        return clients.withLock { clients in
+            if let client = clients[host] { return client }
+            guard clients.count < Limit.hosts else { return nil }
+            let client = HTTPClient(endpoint: endpoint(host), configuration: configuration)
+            clients[host] = client
+            return client
+        }
+    }
 
-    func send(_ request: ProviderRequest, to host: GoogleHost) async throws(ProviderFailure) -> ProviderAnswer {
-        guard let client = clients[host], let message = Self.message(request, to: host) else { throw .notSent }
+    /// Closes the connections that nobody uses.
+    package func close() async { for client in clients.withLock({ Array($0.values) }) { await client.close() } }
+
+    package func send(_ request: ProviderRequest, to host: ProviderHost) async throws(ProviderFailure) -> ProviderAnswer {
+        guard let client = client(for: host), let message = Self.message(request, to: host) else { throw .notSent }
         let result = await withTaskGroup(of: Result<ProviderAnswer, ProviderFailure>.self) { group in
             defer { group.cancelAll() }
             group.addTask { await Self.exchange(message, isChange: request.isChange, with: client) }
@@ -167,7 +205,7 @@ package final class ProviderClient: ProviderConnection {
             } else {
                 response = try await client.send(message)
             }
-            return .success(ProviderAnswer(status: Int(response.status.code), retryAfter: retryAfter(response.headers), body: response.body))
+            return .success(ProviderAnswer(status: Int(response.status.code), retryAfter: retryAfter(response.headers), version: value("etag", in: response.headers), body: response.body))
         } catch let error as HTTPClientError {
             return switch error {
             case .responseTooLarge, .malformedResponse: .failure(.unreadable)
@@ -178,27 +216,31 @@ package final class ProviderClient: ProviderConnection {
         }
     }
 
-    private static func message(_ request: ProviderRequest, to host: GoogleHost) -> HTTPClientRequest? {
+    private static func message(_ request: ProviderRequest, to host: ProviderHost) -> HTTPClientRequest? {
         // No space or line break may end the first line early.
         guard request.target.hasPrefix("/"), request.target.utf8.count <= 8192, request.target.utf8.allSatisfy({ 0x21...0x7E ~= $0 }),
               request.ifMatch?.utf8.allSatisfy({ 0x21...0x7E ~= $0 }) != false
         else { return nil }
         var headers = HTTPFields()
-        headers.append(name: "Host", value: host.rawValue)
-        headers.append(name: "Accept", value: "application/json" as StaticString)
+        headers.append(name: "Host", value: host.header)
+        headers.append(name: "Accept", value: request.depth == nil ? "application/json" : "*/*")
         headers.append(name: "User-Agent", value: "PhotonCalendar" as StaticString)
-        if let token = request.token { headers.append(name: "Authorization", value: "Bearer \(token.reveal())") }
+        if let token = request.token { headers.append(name: "Authorization", value: "\(request.scheme) \(token.reveal())") }
         if let version = request.ifMatch { headers.append(name: "If-Match", value: version) }
+        if request.isForNew { headers.append(name: "If-None-Match", value: "*" as StaticString) }
+        if let depth = request.depth { headers.append(name: "Depth", value: "\(depth)") }
         guard let body = request.body else { return HTTPClientRequest(method: request.method, path: request.target, headers: headers) }
         headers.append(.contentType, request.contentType)
         return HTTPClientRequest(method: request.method, path: request.target, headers: headers, body: .bytes(body))
     }
 
     private static func retryAfter(_ headers: HTTPFields) -> Int? {
-        for index in 0..<headers.count where headers.nameString(at: index).lowercased() == "retry-after" {
-            // It can also be a date, which Google doesn't use.
-            return Int(headers.valueString(at: index)).flatMap { $0 >= 0 ? min($0, 86_400) : nil }
-        }
+        // It can also be a date. Then the usual pause has to do.
+        value("retry-after", in: headers).flatMap { Int($0) }.flatMap { $0 >= 0 ? min($0, 86_400) : nil }
+    }
+
+    private static func value(_ name: String, in headers: HTTPFields) -> String? {
+        for index in 0..<headers.count where headers.nameString(at: index).lowercased() == name { return headers.valueString(at: index) }
         return nil
     }
 }

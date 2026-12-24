@@ -2,6 +2,7 @@ package import CalendarCore
 import GoogleCalendar
 package import HTTPCore
 import Synchronization
+import ProviderHTTP
 
 /// The owner's account at Google, as the folder describes it.
 package struct Account: Sendable {

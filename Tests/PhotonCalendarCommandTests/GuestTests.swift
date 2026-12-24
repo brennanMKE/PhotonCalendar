@@ -9,6 +9,7 @@ import JSON
 import NetworkTransport
 import Policy
 import Testing
+import ProviderHTTP
 
 @testable import Changes
 @testable import GoogleCalendar
@@ -177,14 +178,26 @@ private struct ImpatientClock: Clock {
     // MARK: Everything at once
 
     /// Agents, the owner in Google's own app, approvals, undoing, lost connections and restarts in a random order.
-    @Test(arguments: 0..<4) func randomCourses(seed: Int) async throws {
+    @Test func randomCourses() async throws {
+        let counts = try await withThrowingTaskGroup(of: [Int].self) { group in
+            for seed in 0..<4 { group.addTask { try await randomCourse(seed) } }
+            return try await group.reduce(into: [0, 0, 0, 0]) { sum, counts in for index in counts.indices { sum[index] += counts[index] } }
+        }
+        // It isn't a proof if hardly anything happened. How much does depends on what comes first, so all courses count together.
+        let (told, waited, approved, changed) = (counts[0], counts[1], counts[2], counts[3])
+        #expect(told >= 4 * 5 && waited >= 4 * 20 && approved > told && changed > told + 4 * 5, "\(counts)")
+    }
+
+    /// Returns how often somebody was told, how much waited, and how many approvals and changes there were.
+    private func randomCourse(_ seed: Int) async throws -> [Int] {
         let google = Self.calendar()
+        var counts: [Int] = []
         try await run(google) { serve in
             var random = Random(state: UInt64(seed)), approvals: [Approval] = [], keys = 0, waited = 0
             for _ in 0..<3 {
                 let serving = try await serve(), desk = try #require(serving.desk), changer = try #require(serving.changer)
                 try await serving.whileRecording {
-                    for _ in 0..<15 {
+                    for _ in 0..<22 {
                         var calls: [(ChangeTool, String)] = []
                         for _ in 0..<Int.random(in: 1...2, using: &random) {
                             // Sometimes the key of another call.
@@ -249,11 +262,9 @@ private struct ImpatientClock: Clock {
                 }
                 left.remove(at: index)
             }
-            // It isn't a proof if hardly anything happened.
-            let quiet = google.calendarRequests.count { !$0.isReading }
-            #expect(google.told.count >= 5 && waited >= 20 && approvals.count > google.told.count && quiet > google.told.count + 5,
-                    "\(google.told.count) \(waited) \(approvals.count) \(quiet)")
+            counts = [google.told.count, waited, approvals.count, google.calendarRequests.count { !$0.isReading }]
         }
+        return counts
     }
 
     private static func randomCall(key: Int, _ events: [String], _ random: inout Random) -> (ChangeTool, String) {

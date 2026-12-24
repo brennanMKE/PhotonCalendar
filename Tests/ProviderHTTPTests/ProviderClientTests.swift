@@ -8,7 +8,9 @@ import NetworkTransport
 import Synchronization
 import Testing
 
-@testable import GoogleCalendar
+@testable import ProviderHTTP
+
+extension ProviderHost { fileprivate static let calendar = ProviderHost("www.googleapis.com")! }
 
 /// Answers on loopback and remembers what arrived.
 struct LoopbackHost: HTTPHandler {

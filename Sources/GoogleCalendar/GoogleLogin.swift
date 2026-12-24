@@ -2,6 +2,7 @@ package import AuditLog
 import CalendarCore
 import HTTPCore
 import JSON
+package import ProviderHTTP
 
 /// What a login may do at Google. Each allows only what its name says.
 package enum GoogleScope: String, Sendable, Hashable, CaseIterable, Comparable {

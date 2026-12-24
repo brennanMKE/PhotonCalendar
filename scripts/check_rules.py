@@ -3,19 +3,24 @@
 import re
 
 # Targets that must not reach these others, even through a third target (docs/PLAN.md section 3).
+PROVIDERS = {"GoogleCalendar", "CalDAV", "ProviderHTTP"}
 UNREACHABLE = {
-    "CalendarCore": {"JSON", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
-    "JSON": {"CalendarCore", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
-    "Policy": {"JSON", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
-    "AuditLog": {"Changes", "GoogleCalendar", "AgentInterface"},
-    "Changes": {"GoogleCalendar", "AgentInterface"},
-    "GoogleCalendar": {"AgentInterface"},
-    "AgentInterface": {"Changes", "GoogleCalendar"},
+    "CalendarCore": {"JSON", "Policy", "AuditLog", "Changes", *PROVIDERS, "AgentInterface"},
+    "JSON": {"CalendarCore", "Policy", "AuditLog", "Changes", *PROVIDERS, "AgentInterface"},
+    "Policy": {"JSON", "AuditLog", "Changes", *PROVIDERS, "AgentInterface"},
+    "AuditLog": {"Changes", *PROVIDERS, "AgentInterface"},
+    "Changes": {*PROVIDERS, "AgentInterface"},
+    "GoogleCalendar": {"CalDAV", "AgentInterface"},
+    "CalDAV": {"GoogleCalendar", "AgentInterface"},
+    "ProviderHTTP": {"JSON", "Policy", "AuditLog", "Changes", "GoogleCalendar", "CalDAV", "AgentInterface"},
+    "AgentInterface": {"Changes", *PROVIDERS},
 }
 
 # The targets that may depend on these. Tests always may.
 ONLY_USERS = {
     "GoogleCalendar": {"PhotonCalendar"},
+    "CalDAV": {"PhotonCalendar"},
+    "ProviderHTTP": {"PhotonCalendar", "GoogleCalendar", "CalDAV"},
     "CalendarTestSupport": {"PhotonCalendarCommand"},
 }
 

@@ -7,6 +7,7 @@ import HTTPCore
 import HTTPServer
 import NetworkTransport
 import Testing
+import ProviderHTTP
 
 @testable import GoogleCalendar
 

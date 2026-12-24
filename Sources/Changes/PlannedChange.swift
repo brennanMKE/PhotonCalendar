@@ -80,6 +80,16 @@ package struct PlannedChange: Sendable, Equatable {
         case remove(Target, old: EventContent)
         /// Only the owner's own answer. Nothing else in the event may change.
         case answer(Target, Invitation, old: Guest.Answer, new: Guest.Answer)
+
+        /// Everybody but the owner whom it names.
+        package var people: Set<EmailAddress> {
+            switch self {
+            case .add(_, let new): Set(new.guests.map(\.address))
+            case .replace(_, let old, let new): Set((old.guests + new.guests).map(\.address))
+            case .remove(_, let old): Set(old.guests.map(\.address))
+            case .answer(_, let invitation, _, _): Set([invitation.organizer].compactMap { $0 })
+            }
+        }
     }
 
     /// What the owner has to know about an event to answer it. Somebody else wrote it.
@@ -145,14 +155,7 @@ package struct PlannedChange: Sendable, Equatable {
 
     /// Everybody but the owner who may hear of it: guests before and after.
     package var people: Set<EmailAddress> {
-        steps.reduce(into: otherPeople) { people, step in
-            switch step {
-            case .add(_, let new): people.formUnion(new.guests.map(\.address))
-            case .replace(_, let old, let new): people.formUnion((old.guests + new.guests).map(\.address))
-            case .remove(_, let old): people.formUnion(old.guests.map(\.address))
-            case .answer(_, let invitation, _, _): if let organizer = invitation.organizer { people.insert(organizer) }
-            }
-        }
+        steps.reduce(otherPeople) { $0.union($1.people) }
     }
 
     /// - Parameter id: for the new event, and never used before.

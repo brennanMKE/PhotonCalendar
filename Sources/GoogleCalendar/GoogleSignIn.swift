@@ -1,6 +1,7 @@
 import CalendarCore
 import HTTPCore
 import JSON
+package import ProviderHTTP
 
 package enum SignInError: Error, Sendable, Hashable {
     /// The answer doesn't belong to this sign-in, or came a second time.

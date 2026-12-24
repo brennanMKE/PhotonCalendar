@@ -50,3 +50,18 @@ package struct EventContent: Sendable, Equatable {
         self.isBusy = isBusy
     }
 }
+
+extension EventContent {
+    /// Whether the event is what this describes. How lines end in a text doesn't count.
+    package func matches(_ event: Event) -> Bool {
+        let repeats: Repeats? = if case .series(let repeats) = event.repetition { repeats } else { nil }
+        if case .unreadable = event.repetition { return false }
+        let others = event.guests.items.filter { !$0.isOwner }
+        let guests = others.compactMap { guest in guest.person.address.map { Invitee(address: $0, isOptional: guest.isOptional) } }
+        func text(_ text: String) -> String { text.replacing("\r\n", with: "\n").replacing("\r", with: "\n") }
+        func isSame(_ found: EventText?, _ wanted: String) -> Bool { text(found?.text.untrustedValue ?? "") == text(wanted) }
+        return !event.isCut && event.status != .cancelled && event.time == time && repeats == self.repeats && isSame(event.title, title)
+            && isSame(event.place, place) && isSame(event.notes, notes) && guests.count == others.count && Set(guests) == Set(self.guests)
+            && event.visibility == visibility && event.isBusy == isBusy
+    }
+}

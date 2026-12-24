@@ -53,6 +53,8 @@ owner ── approve / reject / undo ─────────────┘
 | `AuditLog` | One record for each request and decision. Also the checks of private files, which the ledger and the login use |
 | `Changes` | Approvals, limits, undo. The only maker of an approved change |
 | `GoogleCalendar` | Google's Calendar API and sign-in |
+| `CalDAV` | Calendars at a CalDAV server |
+| `ProviderHTTP` | HTTPS connections to a provider, and repeating questions. It knows nothing of calendars' contents |
 | `AgentInterface` | MCP tools and agent keys. It can't reach approvals |
 | `PhotonCalendar` | Connects the parts; the middleware |
 | `PhotonCalendarCommand` | The program `photoncalendar` |
@@ -206,6 +208,12 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **Only the owner's list says who is known.** The plan was to add people whose invitations the owner accepted before. But at Google
   the sender of an invitation can set the answers of guests, also "accepted", so an answer in the calendar proves nothing
   ([responseStatus](https://developers.google.com/workspace/calendar/api/v3/reference/events)).
+- **CalDAV has no redirects and no search for the server.** The owner names the exact address. The login goes only to that host, and for iCloud
+  also to the hosts `p…-caldav.icloud.com`, where Apple keeps the calendars.
+- **CalDAV event ids are hashes of the files' names,** because whoever invites the owner can choose such a name.
+- **CalDAV keeps no copy either,** so its sync (RFC 6578) isn't used. An object that can't be read is left out, and the list says that it isn't complete.
+- **A CalDAV server tells the guests of everything that is different** in an object. PhotonCalendar works that out before it sends anything, and
+  refuses if the approval doesn't name all of them.
 - **iCalendar is changed line by line.** Only what is different is written anew, so what PhotonCalendar doesn't know stays. Zones that aren't
   in the IANA database are worked out from the object itself, but a series in one can't be, and is reported as unreadable.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.

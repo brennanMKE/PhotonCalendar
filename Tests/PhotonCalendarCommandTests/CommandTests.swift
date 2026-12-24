@@ -11,6 +11,7 @@ import JSON
 import NetworkTransport
 import Synchronization
 import Testing
+import ProviderHTTP
 
 @testable import GoogleCalendar
 @testable import PhotonCalendar

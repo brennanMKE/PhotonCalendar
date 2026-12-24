@@ -2,6 +2,7 @@ package import CalendarCore
 package import Changes
 import HTTPCore
 import JSON
+import ProviderHTTP
 
 /// Makes approved changes through Google's Calendar API. The only code that sends Google anything but questions.
 ///
@@ -14,7 +15,7 @@ import JSON
 /// - **Nobody hears of it whom the change doesn't name.** A single date of a series can get guests while a change of the series waits,
 ///   and that doesn't give the series a new version. So the dates are looked at again right before.
 /// - **Guests always hear of it** (`sendUpdates=all`), because Google warns that events can get lost for some otherwise.
-package struct GoogleWriter: CalendarWriter {
+package struct GoogleWriter: StepWriter {
     /// When to look for a change whose answer is missing, after the time before.
     static let lookups = [Duration.seconds(1), .seconds(3), .seconds(6)]
 
@@ -27,32 +28,7 @@ package struct GoogleWriter: CalendarWriter {
         self.clock = clock
     }
 
-    /// What became of one step.
-    private enum StepResult {
-        case done(EventVersion?)
-        /// Nothing changed.
-        case not(WriteResult.Problem)
-        case unknown(WriteResult.Problem)
-    }
-
-    package nonisolated(nonsending) func make(_ change: borrowing ApprovedChange) async -> WriteResult {
-        guard let steps = change.take() else { return WriteResult(.unknown) }
-        var versions: [EventVersion?] = []
-        for step in steps {
-            let result: StepResult
-            do throws(SourceError) { result = try await make(step, change) } catch { result = .not(.source(error)) }
-            switch result {
-            case .done(let version): versions.append(version)
-            // The steps before were made.
-            case .not(let problem): return WriteResult(versions.isEmpty ? .notDone : .unknown, versions: versions, problem: problem)
-            case .unknown(let problem): return WriteResult(.unknown, versions: versions, problem: problem)
-            }
-        }
-        return WriteResult(.done, versions: versions)
-    }
-
-    /// Throws only before anything was sent that changes something.
-    private nonisolated(nonsending) func make(_ step: PlannedChange.Step, _ change: borrowing ApprovedChange) async throws(SourceError) -> StepResult {
+    package nonisolated(nonsending) func make(_ step: PlannedChange.Step, _ change: borrowing ApprovedChange) async throws(SourceError) -> StepResult {
         let calendar = change.calendar
         guard let place = ProviderRequest.segment(calendar.value) else { throw .refused }
         let events = "/calendar/v3/calendars/\(place)/events", tell = "sendUpdates=all"
@@ -187,18 +163,6 @@ extension EventContent {
             }
             return .object([.init("email", .string(guest.address.text.untrustedValue)), optional])
         }
-    }
-
-    /// Whether the event is what this describes.
-    fileprivate func matches(_ event: Event) -> Bool {
-        let repeats: Repeats? = if case .series(let repeats) = event.repetition { repeats } else { nil }
-        if case .unreadable = event.repetition { return false }
-        let others = event.guests.items.filter { !$0.isOwner }
-        let guests = others.compactMap { guest in guest.person.address.map { Invitee(address: $0, isOptional: guest.isOptional) } }
-        func text(_ text: EventText?) -> String { text?.text.untrustedValue ?? "" }
-        return !event.isCut && event.status != .cancelled && event.time == time && repeats == self.repeats && text(event.title) == title
-            && text(event.place) == place && text(event.notes) == notes && guests.count == others.count && Set(guests) == Set(self.guests)
-            && event.visibility == visibility && event.isBusy == isBusy
     }
 }
 

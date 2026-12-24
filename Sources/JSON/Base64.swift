@@ -49,4 +49,10 @@ package enum Base64 {
         if count > 0 { text.append(alphabet[Int(bits << UInt32(6 - count)) & 63]) }
         return String(decoding: text, as: UTF8.self)
     }
+
+    /// The usual alphabet, with `=` at the end.
+    package static func encode(_ bytes: [UInt8]) -> String {
+        let text = encodeForURL(bytes).replacing("-", with: "+").replacing("_", with: "/")
+        return text + String(repeating: "=", count: (4 - text.utf8.count % 4) % 4)
+    }
 }

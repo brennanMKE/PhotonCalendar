@@ -48,12 +48,15 @@ let package = Package(
         library("AuditLog", ["CalendarCore", photon("HTTPCore")]),
         library("Changes", ["CalendarCore", "JSON", "Policy", "AuditLog", photon("HTTPCore")]),
         // Imports Changes, never the reverse: Changes alone can create an approved change.
-        library("GoogleCalendar", ["CalendarCore", "AuditLog", "Changes", "JSON", photon("HTTPCore"), photon("HTTPClient"), photon("NetworkTransport")]),
+        library("GoogleCalendar", ["CalendarCore", "AuditLog", "Changes", "JSON", "ProviderHTTP", photon("HTTPCore")]),
+        library("CalDAV", ["CalendarCore", "AuditLog", "Changes", "JSON", "ProviderHTTP", photon("HTTPCore")]),
+        // The connections of both providers. It knows nothing of calendars.
+        library("ProviderHTTP", ["CalendarCore", photon("HTTPCore"), photon("HTTPClient"), photon("NetworkTransport")]),
         // No Changes and no provider here, so agent code can't reach approvals or a calendar.
         library("AgentInterface", ["CalendarCore", "Policy", "JSON", photon("HTTPCore")]),
         // The only target that connects the parts.
         library("PhotonCalendar", [
-            "CalendarCore", "JSON", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface", photon("HTTPCore"),
+            "CalendarCore", "JSON", "Policy", "AuditLog", "Changes", "GoogleCalendar", "CalDAV", "ProviderHTTP", "AgentInterface", photon("HTTPCore"),
         ]),
         // Not named "photoncalendar": it would collide with PhotonCalendar on a case-insensitive disk.
         .executableTarget(name: "PhotonCalendarCommand", dependencies: [
@@ -68,13 +71,20 @@ let package = Package(
         tests("AuditLog"),
         tests("Changes", ["AuditLog", "CalendarCore", "Policy"]),
         tests("GoogleCalendar", [
-            "AuditLog", "CalendarTestSupport", "Changes", "JSON", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPClient"), photon("HTTPTestSupport"),
+            "AuditLog", "CalendarTestSupport", "Changes", "JSON", "ProviderHTTP", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPClient"),
+            photon("HTTPTestSupport"), photon("NetworkTransport"),
+        ]),
+        tests("CalDAV", [
+            "AuditLog", "CalendarCore", "CalendarTestSupport", "Changes", "Policy", "ProviderHTTP", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"),
             photon("NetworkTransport"),
+        ]),
+        tests("ProviderHTTP", [
+            "CalendarTestSupport", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPClient"), photon("HTTPTestSupport"), photon("NetworkTransport"),
         ]),
         tests("AgentInterface"),
         tests("PhotonCalendar", ["CalendarTestSupport", "Changes", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("PhotonCalendarCommand", [
-            "PhotonCalendar", "GoogleCalendar", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", "Changes", "Policy", photon("HTTPCore"), photon("HTTP1"),
+            "PhotonCalendar", "GoogleCalendar", "ProviderHTTP", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", "Changes", "Policy", photon("HTTPCore"), photon("HTTP1"),
             photon("HTTPServer"), photon("HTTPClient"), photon("NetworkTransport"),
         ]),
         tests("CalendarTestSupport"),

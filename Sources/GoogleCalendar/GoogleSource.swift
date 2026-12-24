@@ -2,6 +2,7 @@ package import CalendarCore
 import HTTPCore
 import JSON
 import Synchronization
+package import ProviderHTTP
 
 /// Reads calendars through Google's Calendar API.
 ///
@@ -16,18 +17,14 @@ package final class GoogleSource: CalendarSource {
         static let calendarsAtOnce = 50
         /// Google doesn't say how long a range can be, so longer ones are asked for in pieces.
         static let secondsAtOnce = 60 * 86_400
-        static let attempts = 3
     }
 
     let connection: any ProviderConnection
     let tokens: AccessTokens
-    private let clock: any Clock<Duration>
-    private let now: @Sendable () -> Instant
+    private let questions: ProviderQuestions
     private struct State {
         /// The address of the login, once the list of calendars was read.
         var owner: EmailAddress?
-        /// Google asked to send nothing before this.
-        var pauseEnds: Instant?
     }
     private let state = Mutex(State())
 
@@ -40,8 +37,7 @@ package final class GoogleSource: CalendarSource {
 
     init(login: GoogleLogin, connection: any ProviderConnection, clock: any Clock<Duration>, now: @escaping @Sendable () -> Instant) {
         self.connection = connection
-        self.clock = clock
-        self.now = now
+        questions = ProviderQuestions(connection, clock: clock, now: now)
         tokens = AccessTokens(login: login, host: GoogleSignInHost(connection: connection), now: now)
     }
 
@@ -152,56 +148,25 @@ package final class GoogleSource: CalendarSource {
     private func ask(
         _ method: HTTPMethod, _ target: String, body: ByteBuffer? = nil, orNilIfMissing: Bool = false
     ) async throws(SourceError) -> JSONValue? {
-        var token = try await tokens.token(), hasNewToken = false, attempt = 1
+        var token = try await tokens.token(), hasNewToken = false
         while true {
-            if let end = state.withLock({ $0.pauseEnds }), now() < end { throw .tooManyRequests }
             var request = ProviderRequest(method, target, onlyAsks: true)
             (request.token, request.body) = (token, body)
-            let problem: SourceError
-            var pause = attempt
-            do {
-                let answer = try await connection.send(request, to: .calendar)
-                switch answer.status {
-                case 200: return try GoogleJSON.read(answer.body)
-                case 401:
-                    // The token may have ended early. A new one that isn't accepted either means that the login is over.
-                    guard !hasNewToken else { throw SourceError.loginRefused }
-                    hasNewToken = true
-                    token = try await tokens.token(insteadOf: token)
-                    continue
-                case 404, 410:
-                    if orNilIfMissing { return nil }
-                    throw SourceError.refused
-                case 429: problem = .tooManyRequests
-                case 403 where Self.isAboutLimits(answer.body): problem = .tooManyRequests
-                case 400..<500: throw SourceError.refused
-                case 500...: problem = .unavailable
-                // Redirects are not followed, and nothing else is expected.
-                default: throw SourceError.unreadable
-                }
-                pause = max(pause, answer.retryAfter ?? 0)
-            } catch let error as SourceError {
-                throw error
-            } catch let error as ProviderFailure {
-                switch error {
-                case .notSent, .noAnswer: problem = .unavailable
-                case .unreadable: throw .unreadable
-                case .cancelled: throw .cancelled
-                }
-            } catch {
-                throw .unavailable
+            let answer = try await questions.ask(request, to: .calendar) { $0.status == 403 && Self.isAboutLimits($0.body) }
+            switch answer.status {
+            case 200: return try GoogleJSON.read(answer.body)
+            case 401:
+                // The token may have ended early. A new one that isn't accepted either means that the login is over.
+                guard !hasNewToken else { throw .loginRefused }
+                hasNewToken = true
+                token = try await tokens.token(insteadOf: token)
+            case 404, 410:
+                guard orNilIfMissing else { throw .refused }
+                return nil
+            case 400..<500: throw .refused
+            // Redirects are not followed, and nothing else is expected.
+            default: throw .unreadable
             }
-            // An agent waits, so only for a short time.
-            guard attempt < Limit.attempts, pause <= 5 else {
-                if problem == .tooManyRequests {
-                    let end = Instant(secondsSince1970: now().secondsSince1970 + max(pause, 30))
-                    state.withLock { $0.pauseEnds = end }
-                }
-                throw problem
-            }
-            // Not all at the same moment.
-            do { try await clock.sleep(for: .seconds(pause) + .milliseconds(Int.random(in: 0..<500))) } catch { throw .cancelled }
-            attempt += 1
         }
     }
 
