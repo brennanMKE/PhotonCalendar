@@ -111,7 +111,7 @@ extension EventTime {
 
     /// The same event on another date, at the same time on the clock and just as long (RFC 5545 section 3.8.5.3).
     /// Nil if the time doesn't exist on that date.
-    func starting(on date: CivilDate) -> EventTime? {
+    package func starting(on date: CivilDate) -> EventTime? {
         switch kind {
         case .allDay(let start, let end): return date.adding(days: end.dayNumber - start.dayNumber).flatMap { .allDay(start: date, end: $0) }
         case .timed(let start, _):
@@ -122,7 +122,7 @@ extension EventTime {
     }
 
     /// The same event at another moment. Nil if `key` is of the other kind.
-    func starting(at key: OccurrenceKey) -> EventTime? {
+    package func starting(at key: OccurrenceKey) -> EventTime? {
         switch (kind, key) {
         case (.allDay, .date(let date)): starting(on: date)
         case (.timed(let start, _), .instant(let instant)): ZonedTime(instant, in: start.zone).flatMap { starting(at: $0) }

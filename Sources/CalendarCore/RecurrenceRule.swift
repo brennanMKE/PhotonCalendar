@@ -115,6 +115,12 @@ package struct RecurrenceRule: Sendable, Hashable, CustomStringConvertible {
         !(months.isEmpty && weekNumbers.isEmpty && yearDays.isEmpty && monthDays.isEmpty && days.isEmpty)
     }
 
+    /// Has more than a frequency, an interval, days of the week and an end.
+    package var isUnusual: Bool {
+        !(months.isEmpty && weekNumbers.isEmpty && yearDays.isEmpty && monthDays.isEmpty && positions.isEmpty) || days.contains { $0.ordinal != nil }
+            || (!days.isEmpty && frequency != .weekly) || (weekStart != .monday && interval > 1)
+    }
+
     func ending(_ end: End) -> RecurrenceRule {
         var copy = self
         copy.end = end
