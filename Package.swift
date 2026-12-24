@@ -46,7 +46,7 @@ let package = Package(
         library("JSON", [photon("HTTPCore")]),
         library("Policy", ["CalendarCore"]),
         library("AuditLog", ["CalendarCore", photon("HTTPCore")]),
-        library("Changes", ["CalendarCore", "Policy", "AuditLog"]),
+        library("Changes", ["CalendarCore", "JSON", "Policy", "AuditLog", photon("HTTPCore")]),
         // Imports Changes, never the reverse: Changes alone can create an approved change.
         library("GoogleCalendar", ["CalendarCore", "AuditLog", "Changes", "JSON", photon("HTTPCore"), photon("HTTPClient"), photon("NetworkTransport")]),
         // No Changes and no provider here, so agent code can't reach approvals or a calendar.
@@ -66,7 +66,7 @@ let package = Package(
         tests("JSON", [photon("HTTPCore")]),
         tests("Policy"),
         tests("AuditLog"),
-        tests("Changes"),
+        tests("Changes", ["AuditLog", "CalendarCore"]),
         tests("GoogleCalendar", [
             "AuditLog", "CalendarTestSupport", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPClient"), photon("HTTPTestSupport"),
             photon("NetworkTransport"),

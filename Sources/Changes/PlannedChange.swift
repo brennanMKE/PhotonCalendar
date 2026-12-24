@@ -57,6 +57,12 @@ package struct PlannedChange: Sendable, Equatable {
         package let version: EventVersion
         /// One date of the event, if that date isn't an event of its own yet.
         package let date: OccurrenceKey?
+
+        init(event: EventID, version: EventVersion, date: OccurrenceKey?) {
+            self.event = event
+            self.version = version
+            self.date = date
+        }
     }
 
     /// One request to the provider.
@@ -89,6 +95,20 @@ package struct PlannedChange: Sendable, Equatable {
         self.steps = steps
         self.sideEffects = sideEffects
         hash = ChangeHash.of(calendar, scope, steps)
+    }
+
+    /// Any steps, for tests of what keeps them.
+    init(testing calendar: CalendarID, _ scope: ChangeScope?, _ steps: [Step]) { self.init(calendar: calendar, scope: scope, steps: steps) }
+
+    /// Everybody but the owner who may hear of it: guests before and after.
+    package var people: Set<EmailAddress> {
+        steps.reduce(into: []) { people, step in
+            switch step {
+            case .add(_, let new): people.formUnion(new.guests.map(\.address))
+            case .replace(_, let old, let new): people.formUnion((old.guests + new.guests).map(\.address))
+            case .remove(_, let old): people.formUnion(old.guests.map(\.address))
+            }
+        }
     }
 
     /// - Parameter id: for the new event, and never used before.

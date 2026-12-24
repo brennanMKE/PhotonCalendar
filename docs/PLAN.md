@@ -59,7 +59,7 @@ owner ── approve / reject / undo ─────────────┘
 | `CalendarTestSupport` | An invented calendar and a scripted provider, for tests and trials |
 
 `AgentInterface` never depends on `Changes` or a provider. `Policy` depends only on `CalendarCore`. A provider
-imports `Changes`, never the reverse. `JSON`, `AuditLog`, `GoogleCalendar` and `AgentInterface` use PhotonHTTP's `HTTPCore` for its
+imports `Changes`, never the reverse. `JSON`, `AuditLog`, `Changes`, `GoogleCalendar` and `AgentInterface` use PhotonHTTP's `HTTPCore` for its
 queues, buffers and blocking calls. Only tests and
 the command's trial mode use `CalendarTestSupport`.
 
