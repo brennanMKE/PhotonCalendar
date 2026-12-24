@@ -86,7 +86,7 @@ struct GoogleWorld: GuestWorld {
 struct CalDAVWorld: GuestWorld {
     let handler = ScriptedCalDAV()
     let calendar = "home"
-    let provider = #""caldav": {"account": "alex@example.com", "server": "\#(ScriptedCalDAV.address)", "user": "\#(ScriptedCalDAV.user)"}"#
+    let provider = #""caldav": {"account": "alex@example.com", "server": "\#(ScriptedCalDAV.address)", "user": "\#(ScriptedCalDAV.user)", "othersWrite": []}"#
     private static let organizer = "ORGANIZER:mailto:alex@example.com\nATTENDEE;PARTSTAT=ACCEPTED:mailto:alex@example.com"
 
     init() {

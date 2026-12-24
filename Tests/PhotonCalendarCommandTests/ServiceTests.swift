@@ -65,7 +65,7 @@ private final class Marker {}
             // No agent, so nothing ever asks this server.
             try write("""
                 {"version": 1, "port": 0, "timeZone": "Europe/Berlin", "calendars": {}, "knownPeople": [], "roles": {}, "agents": {},
-                 "caldav": {"account": "alex@example.com", "server": "https://dav.example.com/", "user": "alex"}}
+                 "caldav": {"account": "alex@example.com", "server": "https://dav.example.com/", "user": "alex", "othersWrite": []}}
                 """)
             guard case .calDAV(let owner)? = try OwnFolder(path).check().configuration?.provider else { Issue.record("No account"); return }
             try OwnFolder(path).password.store(password: "secret", for: owner)

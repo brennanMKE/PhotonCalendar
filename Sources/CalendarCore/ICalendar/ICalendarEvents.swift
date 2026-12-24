@@ -6,11 +6,14 @@ package struct ICalendarReader: Sendable {
     package let owners: Set<EmailAddress>
     /// For times that name no zone.
     package let zone: Zone
+    /// Whether others write to the calendar. Nothing in an event proves who made it, so then none counts as the owner's.
+    package let othersWrite: Bool
 
-    package init(calendar: CalendarID, owners: Set<EmailAddress>, zone: Zone) {
+    package init(calendar: CalendarID, owners: Set<EmailAddress>, zone: Zone, othersWrite: Bool = false) {
         self.calendar = calendar
         self.owners = owners
         self.zone = zone
+        self.othersWrite = othersWrite
     }
 
     /// Empty if the object has something else than events, such as a task.
@@ -195,9 +198,10 @@ package struct ICalendarReader: Sendable {
     func isOwner(_ property: ICalendar.Property) -> Bool { Self.address(property).flatMap(EmailAddress.init).map(owners.contains) ?? false }
 
     private func organizer(_ component: ICalendar.Component, _ guests: LimitedList<Guest>) throws(ICalendarError) -> Organizer {
+        let own: Organizer = othersWrite ? .unknown : .owner
         // Only an event that is sent to somebody has one.
-        guard let organizer = try component.one("ORGANIZER") else { return guests.isEmpty ? .owner : .unknown }
-        return isOwner(organizer) ? .owner : .other(Person(name: organizer.parameter("CN"), address: Self.address(organizer)))
+        guard let organizer = try component.one("ORGANIZER") else { return guests.isEmpty ? own : .unknown }
+        return isOwner(organizer) ? own : .other(Person(name: organizer.parameter("CN"), address: Self.address(organizer)))
     }
 
     private func guests(_ component: ICalendar.Component) -> LimitedList<Guest> {

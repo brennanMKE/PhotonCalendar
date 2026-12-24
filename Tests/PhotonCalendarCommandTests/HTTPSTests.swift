@@ -58,7 +58,7 @@ private final class ServerFolder: Sendable {
     func configuration(_ https: String = #""address": "127.0.0.1", "names": ["calendar.example.com"]"#) throws -> Configuration {
         let check = Configuration.check(Array("""
             {"version": 1, "port": 0, "timeZone": "Europe/Berlin", "https": {\(https)},
-             "caldav": {"account": "alex@example.com", "server": "https://dav.example.com/", "user": "alex"},
+             "caldav": {"account": "alex@example.com", "server": "https://dav.example.com/", "user": "alex", "othersWrite": []},
              "calendars": {"personal": "home"}, "knownPeople": [],
              "roles": {"reader": {"actions": ["availability"], "calendars": ["personal"], "daysBack": 7, "daysAhead": 60}},
              "agents": {"helper": {"role": "reader", "keys": [{"id": "a", "sha256": "\(key.hash)"}, {"id": "b", "sha256": "\(revoked.hash)", "revoked": true}]}}}

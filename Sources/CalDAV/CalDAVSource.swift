@@ -37,6 +37,7 @@ package final class CalDAVSource: CalendarSource {
     let login: CalDAVLogin
     let connection: any ProviderConnection
     private let zone: Zone
+    private let othersWrite: Set<CalendarID>
     private let questions: ProviderQuestions
 
     struct Account: Sendable {
@@ -55,13 +56,16 @@ package final class CalDAVSource: CalendarSource {
 
     /// - Parameters:
     ///   - zone: the owner's, for times that name none.
+    ///   - othersWrite: calendars that others can write to. The server doesn't say who made an event.
     ///   - clock: for the pauses before the server is asked again.
     package init(
-        login: CalDAVLogin, connection: any ProviderConnection, zone: Zone, clock: any Clock<Duration> = ContinuousClock(), now: @escaping @Sendable () -> Instant
+        login: CalDAVLogin, connection: any ProviderConnection, zone: Zone, othersWrite: Set<CalendarID> = [], clock: any Clock<Duration> = ContinuousClock(),
+        now: @escaping @Sendable () -> Instant
     ) {
         self.login = login
         self.connection = connection
         self.zone = zone
+        self.othersWrite = othersWrite
         questions = ProviderQuestions(connection, clock: clock, now: now)
     }
 
@@ -219,7 +223,7 @@ package final class CalDAVSource: CalendarSource {
     }
 
     private func reader(for calendar: CalendarID) async throws(SourceError) -> ICalendarReader {
-        ICalendarReader(calendar: calendar, owners: try await account().owners, zone: zone)
+        ICalendarReader(calendar: calendar, owners: try await account().owners, zone: zone, othersWrite: othersWrite.contains(calendar))
     }
 
     // MARK: Names of files

@@ -216,6 +216,9 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
   ([responseStatus](https://developers.google.com/workspace/calendar/api/v3/reference/events)).
 - **CalDAV has no redirects and no search for the server.** The owner names the exact address. The login goes only to that host, and for iCloud
   also to the hosts `p…-caldav.icloud.com`, where Apple keeps the calendars.
+- **A CalDAV server doesn't say who made an event,** so the owner has to name the calendars that others write to (`othersWrite`). Nothing in
+  them counts as the owner's.
+- **An agent can't replace notes or guests that its role hides,** and refusals don't mention them.
 - **CalDAV event ids are hashes of the files' names,** because whoever invites the owner can choose such a name.
 - **CalDAV keeps no copy either,** so its sync (RFC 6578) isn't used. An object that can't be read is left out, and the list says that it isn't complete.
 - **A CalDAV server tells the guests of everything that is different** in an object. PhotonCalendar works that out before it sends anything, and

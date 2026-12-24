@@ -27,7 +27,7 @@ private let now = Instant(secondsSince1970: 1_811_900_000)
     private static func configuration(_ replacing: (String, String) = ("", "")) throws -> Configuration {
         let text = """
             {"version": 1, "port": 0, "timeZone": "Europe/Berlin",
-             "caldav": {"account": "alex@example.com", "server": "\(ScriptedCalDAV.address)", "user": "\(ScriptedCalDAV.user)"},
+             "caldav": {"account": "alex@example.com", "server": "\(ScriptedCalDAV.address)", "user": "\(ScriptedCalDAV.user)", "othersWrite": []},
              "calendars": {"personal": "home"}, "knownPeople": [],
              "roles": {"editor": {"actions": ["availability", "read", "edit"], "calendars": ["personal"], "daysBack": 7, "daysAhead": 60}},
              "agents": {"helper": {"role": "editor", "keys": [{"id": "helper-1", "sha256": "\(AgentToken.random().hash)"}]}}}
@@ -86,6 +86,19 @@ private let now = Instant(secondsSince1970: 1_811_900_000)
             #expect(!text.contains(ScriptedCalDAV.password))
             let again = await problem { try await account(configuration).signOut() }
             #expect(again == "Nobody is signed in.")
+        }
+    }
+
+    /// The server doesn't say who made an event.
+    @Test func aCalendarThatOthersWriteTo() async throws {
+        let mine = try Self.configuration(), shared = try Self.configuration(("\"othersWrite\": []", "\"othersWrite\": [\"personal\"]"))
+        try await run { folder, account in
+            _ = try await account(mine).signIn(password: ScriptedCalDAV.password)
+            for (configuration, organizer) in [(mine, Organizer.owner), (shared, .unknown)] {
+                guard case .calDAV(let owner) = configuration.provider, let login = try folder.password.login(for: owner) else { Issue.record("No login"); return }
+                let found = try await account(configuration).source(login).events(in: CalendarID("home")!, overlapping: TimeSpan(from: .min, to: .max)!)
+                #expect(found.events.map(\.organizer) == [organizer])
+            }
         }
     }
 

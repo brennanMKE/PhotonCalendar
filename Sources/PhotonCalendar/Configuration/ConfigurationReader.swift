@@ -118,10 +118,11 @@ struct ConfigurationReader {
         ]) else { return nil }
         if let version = fields["version"] { _ = integer(version) }
 
-        let provider = provider(fields, at: root)
         let zone = fields["timeZone"].flatMap { zone($0) }
         var ids: [String: String] = [:]
         var calendars = table(fields["calendars"], "calendar") { $0.calendar($1, $2, isGoogle: fields["caldav"] == nil, &ids) }
+        var othersWrite: Set<CalendarID> = []
+        let provider = provider(fields, at: root, calendars, &othersWrite)
         let known = fields["knownPeople"].flatMap { node in
             list(node, "addresses", key: { Array($0.text.untrustedValue.utf8) }) { $0.address($1) }
         }
@@ -139,7 +140,7 @@ struct ConfigurationReader {
         warnAboutUnused(calendars, "no role names this calendar")
         warnAboutUnused(roles, "no agent has this role")
         return Configuration(
-            provider: provider, zone: zone, calendars: calendars.values, known: KnownPeople(Set(known)), roles: roles.values,
+            provider: provider, zone: zone, calendars: calendars.values, othersWrite: othersWrite, known: KnownPeople(Set(known)), roles: roles.values,
             agents: agents.values, port: port, https: https)
     }
 
@@ -168,20 +169,30 @@ struct ConfigurationReader {
 
     // MARK: Provider, calendars, roles and agents
 
-    private mutating func provider(_ fields: [String: Node], at root: Node) -> Configuration.Provider? {
+    private mutating func provider(
+        _ fields: [String: Node], at root: Node, _ calendars: Table<CalendarSetup.Entry>, _ othersWrite: inout Set<CalendarID>
+    ) -> Configuration.Provider? {
         switch (fields["google"], fields["caldav"]) {
         case (let node?, nil): return google(node).map { .google($0) }
-        case (nil, let node?): return calDAV(node).map { .calDAV($0) }
+        case (nil, let node?): return calDAV(node, calendars, &othersWrite).map { .calDAV($0) }
         case (nil, nil): error("either \"google\" or \"caldav\" is missing", at: root)
         case (_?, let node?): error("there can be \"google\" or \"caldav\", but not both", at: node)
         }
         return nil
     }
 
-    private mutating func calDAV(_ node: Node) -> CalDAVAccount? {
+    private mutating func calDAV(_ node: Node, _ calendars: Table<CalendarSetup.Entry>, _ othersWrite: inout Set<CalendarID>) -> CalDAVAccount? {
         guard let fields = fields(of: node, [
             Key("account"), Key("server", "; it is the address of your CalDAV server, such as \"https://caldav.icloud.com/\""), Key("user", "; often it is your address"),
+            Key("othersWrite", "; list the calendars that other people can write to, or write [] if there are none"),
         ]) else { return nil }
+        let names = fields["othersWrite"].flatMap { node in
+            // That it is in this list isn't a use.
+            var table = calendars
+            return list(node, "names of calendars", key: { Array($0.id.value.utf8) }) { reader, node in
+                reader.text(node).flatMap { reader.use($0, "calendar", in: &table, at: node) }
+            }
+        }
         let account = fields["account"].flatMap { address($0) }, user = fields["user"].flatMap { plainText($0, limit: 256) }
         var server: CalDAVServer?
         if let node = fields["server"], let text = plainText(node, limit: 2048) {
@@ -189,7 +200,8 @@ struct ConfigurationReader {
             // It isn't repeated, because it could have a password in it.
             if server == nil { error("must be an address with https:// and without a user name, a password or a question mark", at: node) }
         }
-        guard let account, let user, let server else { return nil }
+        guard let account, let user, let server, let names else { return nil }
+        othersWrite = Set(names.map(\.id))
         guard let login = CalDAVAccount(server: server, account: account, user: user) else {
             error("can't have a colon in it", at: fields["user"]!)
             return nil

@@ -86,7 +86,7 @@ private func problems(replacing old: String, with new: String) throws -> [String
     }
 
     @Test func aCalDAVServer() throws {
-        let good = #""account": "alex@example.com", "server": "https://dav.example.com/dav/", "user": "alex""#
+        let good = #""account": "alex@example.com", "server": "https://dav.example.com/dav/", "user": "alex", "othersWrite": []"#
         // A folder at a server can have this name.
         for name in ["home", "primary"] { #expect(try calDAV(good, calendar: name).problems.isEmpty) }
         let configuration = try #require(try calDAV(good).configuration)
@@ -101,6 +101,14 @@ private func problems(replacing old: String, with new: String) throws -> [String
             let problems = try calDAV(fields).problems.map(\.description)
             #expect(problems.contains { $0.hasPrefix("error: ") && $0.contains(message) } && !problems.joined().contains("pssst"), "\(problems)")
         }
+        for (value, message) in [("[\"none\"]", "caldav.othersWrite[0]"), ("true", "must be a list of names of calendars")] {
+            let problems = try calDAV(good.replacing("[]", with: value)).problems.map(\.description)
+            #expect(problems.contains { $0.hasPrefix("error: ") && $0.contains(message) }, "\(problems)")
+        }
+        #expect(try calDAV(good.replacing(", \"othersWrite\": []", with: "")).problems.contains { $0.description.contains("\"othersWrite\" is missing") })
+        let named = try calDAV(good.replacing("[]", with: "[\"personal\"]")), found = try #require(named.configuration)
+        #expect(configuration.othersWrite.isEmpty && found.othersWrite == Set(found.calendars.filter { $0.name.description == "personal" }.map(\.id)) && found.othersWrite.count == 1)
+        #expect(CheckReport(named, login: .password).text.contains("Others write to it"))
         let both = check(example.replacing(Self.google, with: "\"caldav\": {\(good)}, " + Self.google)).problems.map(\.description)
         #expect(both.contains { $0.contains("but not both") }, "\(both)")
         let none = check("{\"version\": 1}").problems.map(\.description)

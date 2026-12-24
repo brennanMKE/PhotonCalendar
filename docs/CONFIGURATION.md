@@ -84,7 +84,7 @@ photoncalendar serve ~/.photoncalendar
 **Not tried with a real server yet.** For iCloud, Fastmail, Nextcloud and others, write this in place of `google`:
 
 ```json
-"caldav": {"account": "alex@example.com", "server": "https://dav.example.com/dav/", "user": "alex"}
+"caldav": {"account": "alex@example.com", "server": "https://dav.example.com/dav/", "user": "alex", "othersWrite": []}
 ```
 
 | Key | Value |
@@ -92,6 +92,7 @@ photoncalendar serve ~/.photoncalendar
 | `account` | Your address at the server. Events with guests are sent in its name. The server must confirm that it is yours |
 | `server` | The exact address of the server, with `https://`. For iCloud it is `https://caldav.icloud.com/`. Others say it in their help. PhotonCalendar follows no redirects |
 | `user` | Your name for signing in. Often it is your address |
+| `othersWrite` | The names of calendars that other people can write to. **Your server doesn't say who made an event,** so in any other calendar an event without an organizer counts as yours. Agents see the text of your own events, and somebody else could write instructions for agents there |
 
 - `sign-in` asks for the password, tries it, and shows the ids of your calendars for `calendars`. You can leave `calendars` empty (`{}`) until then.
 - Make a password only for PhotonCalendar, if your provider has that ("app-specific password" or "app password"). iCloud and Fastmail accept no other.
@@ -99,6 +100,7 @@ photoncalendar serve ~/.photoncalendar
 - The password is kept in the file `caldav-login`, together with the server it is for. It isn't sent anywhere else, also if you change
   the configuration. The only exception is iCloud, which keeps calendars at hosts such as `p42-caldav.icloud.com`.
 - `sign-out` removes the password from the folder. Take it away at your provider too.
+- In calendars under `othersWrite`, only roles with `unknownOrganizers` see events, and no agent can change one. Adding events works.
 - Your server sends invitations by itself when an event with guests is saved, so that always needs your approval. If it doesn't do that,
   agents can't invite anybody or answer invitations.
 

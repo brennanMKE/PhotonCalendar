@@ -49,6 +49,8 @@ package struct Configuration: Sendable, Equatable {
     package let zone: Zone
     /// In the order of the file, as everything else.
     package let calendars: [CalendarSetup.Entry]
+    /// Those at a CalDAV server that others can write to. Google says who made an event.
+    package let othersWrite: Set<CalendarID>
     package let known: KnownPeople
     package let roles: [Role]
     package let agents: [Agent]

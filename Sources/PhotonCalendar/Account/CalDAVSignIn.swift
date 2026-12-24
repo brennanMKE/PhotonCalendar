@@ -4,7 +4,7 @@ import HTTPCore
 
 extension Account {
     func source(_ login: CalDAVLogin) -> CalDAVSource {
-        CalDAVSource(login: login, connection: client, zone: configuration.zone, clock: clock, now: now)
+        CalDAVSource(login: login, connection: client, zone: configuration.zone, othersWrite: configuration.othersWrite, clock: clock, now: now)
     }
 
     /// Tries the password at the CalDAV server of the configuration, and stores it if it works.

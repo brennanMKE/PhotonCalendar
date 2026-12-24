@@ -85,7 +85,10 @@ package struct CheckReport: Sendable, Equatable {
             line()
 
             line("Calendars, by the names that agents see")
-            for calendar in configuration.calendars { line("  \(quoted(calendar.name.description)) is \(quoted(calendar.id.value))") }
+            for calendar in configuration.calendars {
+                line("  \(quoted(calendar.name.description)) is \(quoted(calendar.id.value))")
+                if configuration.othersWrite.contains(calendar.id) { line("    Others write to it, so every event in it counts as made by somebody unknown.") }
+            }
             if configuration.calendars.isEmpty { line("  None") }
             line("  Days begin and end in the time zone \(quoted(configuration.zone.name)).")
             let known = configuration.known.addresses.map(\.text.untrustedValue).sorted()

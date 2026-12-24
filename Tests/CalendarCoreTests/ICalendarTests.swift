@@ -139,6 +139,11 @@ private func content(_ event: Event) throws -> EventContent {
         // The name proves nothing, and guests without an organizer are strange.
         #expect(try event(start + "ORGANIZER;CN=alex@example.com:mailto:eve@example.com").organizer != .owner)
         #expect(try event(start + "ATTENDEE:mailto:kim@example.com").organizer == .unknown)
+        // Where others write, one of them may have made it, whatever it says.
+        let shared = ICalendarReader(calendar: home, owners: [alex], zone: berlin, othersWrite: true)
+        for more in ["SUMMARY:x", "ORGANIZER:mailto:alex@example.com"] {
+            #expect(try shared.events(in: object(start + more), id: id, version: version).first?.organizer == .unknown)
+        }
         #expect(try event(start + "ORGANIZER:urn:uuid:3").organizer == .other(Person(name: nil, address: nil)))
     }
 
