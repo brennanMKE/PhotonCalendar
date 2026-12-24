@@ -19,6 +19,7 @@ to nothing. Its exit status is 0 if the file can be used, also with warnings, 1 
 | `photoncalendar.json` | Yours to write. PhotonCalendar never changes it |
 | `logins` | The login to your calendar. **Whoever can read it can use your calendar** |
 | `audit.jsonl` | What agents asked for, and what was decided |
+| `changes` | The [ledger](CHANGE-LEDGER.md) of changes, with the earlier versions of events. Only if agents may change something |
 
 If any of these or the folder can be opened by others, also through an access control list, PhotonCalendar doesn't use it.
 Move the folder only as a whole.
@@ -48,7 +49,7 @@ Move the folder only as a whole.
 
 | Key | Value |
 |---|---|
-| `actions` | A list of `availability`, `read`, `propose`, `edit`, `invite` and `respond`. None includes another. The last four do nothing yet |
+| `actions` | A list of `availability`, `read`, `propose`, `edit`, `invite` and `respond`. None includes another. `respond` does nothing yet |
 | `calendars` | A list of names, or `"any"` |
 | `daysBack`, `daysAhead` | How far the role can see, counted from now |
 | `details` | A list of `notes`, `guests`, `meetingLinks` and `attachmentNames`. What isn't here is hidden |
@@ -66,11 +67,22 @@ photoncalendar serve ~/.photoncalendar
 ```
 
 - `sign-in` asks for your app's client secret, and shows the address of Google's page to open in a browser on the same
-  computer. It asks Google only for what the roles need, as `check` says it, and never for permission to change events yet.
+  computer. It asks Google only for what the roles need, as `check` says it. It asks for permission to change events only if a role has `propose`, `edit` or `invite`.
 - The login must be for the `account` in the file. Any other is ended at once.
 - After you change what a role may do, `serve` says if you have to sign in again.
 - `sign-out` ends the login at Google and removes it from the folder.
 - `serve` reads the file when it starts. Restart it after a change, also after revoking a key.
+
+## Letting agents change events
+
+```bash
+photoncalendar create-ledger ~/.photoncalendar
+```
+
+- Do this once, before a role has `propose`, `edit` or `invite`. The ledger counts changes for the limits and keeps the earlier
+  versions. If it is missing or damaged, `serve` doesn't start. Don't delete it to get rid of an error: that also resets the limits.
+- **You can't approve changes yet** (#0028), so what needs your approval only waits until it expires. A role with `edit` changes events
+  without guests at once.
 
 ## Keys of agents
 

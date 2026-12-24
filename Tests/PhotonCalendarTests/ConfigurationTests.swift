@@ -34,13 +34,18 @@ private func problems(replacing old: String, with new: String) throws -> [String
         #expect(configuration.scopes == [.calendarList, .freeBusy, .readEvents])
     }
 
-    /// The login asks for no more than the agents need, and never for changes.
+    /// The login asks for no more than the agents need, and for changes only if some role has them.
     @Test func whatTheLoginNeeds() throws {
         let less = try #require(check(example.replacing("[\"availability\", \"read\"]", with: "[\"availability\"]").replacing("[\"guests\"]", with: "[]")).configuration)
         #expect(less.scopes == [.calendarList, .freeBusy])
         let all = try #require(check(example.replacing("[\"availability\", \"read\"]",
             with: "[\"availability\", \"read\", \"propose\", \"edit\", \"invite\", \"respond\"]")).configuration)
-        #expect(!all.scopes.contains(.changeEvents))
+        #expect(all.scopes == [.calendarList, .freeBusy, .readEvents, .changeEvents] && all.hasChanges)
+        #expect(!less.hasChanges)
+        for (action, changes) in [("propose", true), ("edit", true), ("invite", true), ("respond", false)] {
+            let one = try #require(check(example.replacing("[\"availability\", \"read\"]", with: "[\"read\", \"\(action)\"]")).configuration)
+            #expect(one.scopes.contains(.changeEvents) == changes && one.hasChanges == changes, "\(action)")
+        }
     }
 
     @Test(arguments: [
@@ -117,10 +122,10 @@ private func problems(replacing old: String, with new: String) throws -> [String
     }
 
     @Test func whatTheReportWarnsAbout() throws {
-        let risky = example.replacing("[\"availability\", \"read\"]", with: "[\"read\", \"edit\"]").replacing("[\"guests\"]", with: "[\"meetingLinks\"]")
+        let risky = example.replacing("[\"availability\", \"read\"]", with: "[\"read\", \"propose\", \"edit\"]").replacing("[\"guests\"]", with: "[\"meetingLinks\"]")
             .replacing("\"daysBack\": 7", with: "\"daysBack\": 7, \"unknownOrganizers\": true").replacing("[\"personal\"]", with: "\"any\"")
         let text = CheckReport(check(risky), login: .stored([.calendarList])).text
-        for words in ["can't change events yet", "could talk it into a change", "Anybody can send you an invitation", "can join the meeting", "add to the file later",
+        for words in ["You can't approve changes yet", "could talk it into a change", "Anybody can send you an invitation", "can join the meeting", "add to the file later",
                       "less than the roles need", "0 errors, 6 warnings."] {
             #expect(text.contains(words), "\(words)")
         }

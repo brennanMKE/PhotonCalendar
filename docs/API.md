@@ -31,7 +31,7 @@ latest. **A change that began is finished all the same.** Ask for it with `get_c
 
 ## Tools that change events
 
-They are offered only if PhotonCalendar can change something. `serve` can't yet (#0026).
+They are offered only if some role has `propose`, `edit` or `invite`. The trial with the invented calendar doesn't have them.
 
 | Tool | Needs | Does |
 |---|---|---|

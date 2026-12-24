@@ -5,7 +5,7 @@ import Synchronization
 
 /// Reads calendars through Google's Calendar API.
 ///
-/// **This type only sends requests that read:** `GET`, and `POST /freeBusy`.
+/// **This type only sends requests that read:** `GET`, and `POST /freeBusy`. ``GoogleWriter`` sends the others.
 ///
 /// Google expands repeating events itself here (`singleEvents`), so what an agent sees are the same dates that the owner
 /// sees in Google's own app.
@@ -19,8 +19,8 @@ package final class GoogleSource: CalendarSource {
         static let attempts = 3
     }
 
-    private let connection: any ProviderConnection
-    private let tokens: AccessTokens
+    let connection: any ProviderConnection
+    let tokens: AccessTokens
     private let clock: any Clock<Duration>
     private let now: @Sendable () -> Instant
     private struct State {
@@ -74,21 +74,29 @@ package final class GoogleSource: CalendarSource {
         return EventList(events, isCut: isCut)
     }
 
-    /// A series itself is taken as not found. Agents get the ids of its dates, and what the series says about one of
-    /// them could be out of date.
+    /// A series comes with the dates that were changed or cancelled by themselves.
     package func event(_ id: EventID, in calendar: CalendarID) async throws(SourceError) -> EventList {
+        guard let (value, event) = try await stored(id, in: calendar) else { return EventList([]) }
+        guard case .series = event.repetition else { return EventList([event]) }
+        // Google has no list of only these dates, but they share this id with the series.
+        guard let place = ProviderRequest.segment(calendar.value), let shared = value.text("iCalUID"), !shared.isEmpty else { return EventList([event], isCut: true) }
+        let reader = try await reader(for: calendar)
+        let target = "/calendar/v3/calendars/\(place)/events?singleEvents=false&showDeleted=true&maxResults=\(Limit.pageSize)&iCalUID=\(ProviderRequest.encoded(shared))"
+        let (events, isCut) = try await pages(target) { value throws(SourceError) in try reader.event(value) }
+        return EventList([event] + events.filter { if case .changedDate(id, _) = $0.repetition { true } else { false } }, isCut: isCut)
+    }
+
+    /// One event with everything that Google says about it. Nil if there is none, or if it was deleted.
+    func stored(_ id: EventID, in calendar: CalendarID) async throws(SourceError) -> (JSONValue, Event)? {
         guard let place = ProviderRequest.segment(calendar.value) else { throw .refused }
         // Google has no such event, so nothing needs to be asked.
-        guard let name = ProviderRequest.segment(id.value) else { return EventList([]) }
+        guard let name = ProviderRequest.segment(id.value) else { return nil }
         let reader = try await reader(for: calendar)
-        let target = "/calendar/v3/calendars/\(place)/events/\(name)"
-        guard let value = try await ask(.get, target, orNilIfMissing: true), let event = try reader.event(value) else { return EventList([]) }
+        guard let value = try await ask(.get, "/calendar/v3/calendars/\(place)/events/\(name)", orNilIfMissing: true), let event = try reader.event(value)
+        else { return nil }
         // Google could understand an id as another than the one given.
         guard event.id == id else { throw .unreadable }
-        switch event.repetition {
-        case .series, .unreadable: return EventList([])
-        case .none, .changedDate: return EventList([event])
-        }
+        return (value, event)
     }
 
     package func busyTimes(in calendars: [CalendarID], range: TimeSpan, daysIn zone: Zone) async throws(SourceError) -> BusyTimes? {
@@ -195,7 +203,7 @@ package final class GoogleSource: CalendarSource {
     }
 
     /// Google uses 403 for limits too.
-    private static func isAboutLimits(_ body: ByteBuffer) -> Bool {
+    static func isAboutLimits(_ body: ByteBuffer) -> Bool {
         let errors = (try? GoogleJSON.read(body))?.member("error")?.list("errors") ?? []
         return errors.contains { ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"].contains($0.text("reason")) }
     }

@@ -18,6 +18,7 @@ struct PhotonCalendarCommand {
         case serve(folder: String)
         case signIn(folder: String)
         case signOut(folder: String)
+        case createLedger(folder: String)
         case check(folder: String)
         case key
 
@@ -33,6 +34,7 @@ struct PhotonCalendarCommand {
                 case "serve": self = .serve(folder: arguments[1])
                 case "sign-in": self = .signIn(folder: arguments[1])
                 case "sign-out": self = .signOut(folder: arguments[1])
+                case "create-ledger": self = .createLedger(folder: arguments[1])
                 default: return nil
                 }
             } else if arguments.count == 3, arguments[0] == "serve", arguments[1] == "--port", let port = UInt16(arguments[2]) {
@@ -49,12 +51,14 @@ struct PhotonCalendarCommand {
                photoncalendar key                   make a key for an agent
                photoncalendar sign-in <folder>      sign in at Google
                photoncalendar sign-out <folder>     end the login at Google
+               photoncalendar create-ledger <folder>
+                                                    make the ledger that counts changes, once, before agents may change events
                photoncalendar serve <folder>        let agents use the calendar at Google
                photoncalendar --version
 
         With an invented calendar, serve prints a key that works until it stops.
         Agents send their key with every request: Authorization: Bearer <key>
-        See docs/CONFIGURATION.md. It can only read calendars so far.
+        See docs/CONFIGURATION.md.
         """
 
     static func main() async {
@@ -113,6 +117,11 @@ struct PhotonCalendarCommand {
             await orExit {
                 try await Account(folder: folder, now: now).signOut()
                 print("The login has ended.")
+            }
+        case .createLedger(let folder):
+            await orExit {
+                do { try await OwnFolder(folder).createLedger() } catch { throw CommandProblem("No ledger was made: \(error).") }
+                print("The ledger is there, and has counted nothing yet.")
             }
         }
     }

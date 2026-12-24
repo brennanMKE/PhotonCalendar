@@ -193,6 +193,9 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
   15 minutes.
 - **Whoever changes or removes many dates touches all of them.** They must be in the role's days, and if one date has guests of its
   own, the owner has to approve.
+- **A change at Google is the whole event sent back,** with the version it is for. After a dropped connection the event is looked up for
+  ten seconds. If that doesn't show the change, the result is unknown, never "not done".
+- **The ledger is made by a command of its own,** so that a deleted one isn't replaced unnoticed.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open

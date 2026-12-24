@@ -205,9 +205,47 @@ private func request(_ method: HTTPMethod, port: UInt16, _ target: String, heade
         }
     }
 
-    /// The proof that ends milestone M2: whatever an agent sends, only requests that read arrive at Google.
+    /// Through the whole program: an event is added once, and a role without `edit` has no tool for it.
+    @Test func changing() async throws {
+        let editor = try #require(Configuration.check(Array(text.replacing(#"["availability", "read"]"#, with: #"["availability", "read", "edit"]"#).utf8)).configuration)
+        let call = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_event","arguments":{"calendar":"personal","title":"Swim","start":"2027-06-04","end":"2027-06-04","key":"k"}}}"#
+        try await run { folder, client in
+            try folder.logins.store(login(editor.scopes))
+            let missing = await problem { try await Serving(account(folder, client, editor)) { _ in }.whileRecording { Issue.record("It started.") } }
+            #expect(missing.contains("create-ledger"))
+            try await folder.createLedger()
+            await #expect(throws: (any Error).self) { try await folder.createLedger() }
+            for (configuration, isPossible) in [(editor, true), (self.configuration, false), (editor, true)] {
+                let serving = try await Serving(account(folder, client, configuration)) { _ in }
+                let server = Server(listeners: [try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: 0))], protocols: [HTTP1()]) {
+                    serving.calendar
+                    NotFoundHandler()
+                }
+                try await serving.whileRecording {
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        group.addTask { try await server.run() }
+                        defer { group.cancelAll() }
+                        let port = try #require(try await server.waitUntilRunning().first).port
+                        let answer = try await request(.post, port: port, "/calendar/mcp", headers: [
+                            ("Authorization", "Bearer \(agentKey.reveal())"), ("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream"),
+                            ("MCP-Protocol-Version", "2025-11-25"),
+                        ], body: call)
+                        #expect(answer.1.contains(#"\"status\":\"done\""#) == isPossible && answer.1.contains("Unknown tool") != isPossible, "\(answer.1)")
+                        server.requestShutdown()
+                        try await group.waitForAll()
+                    }
+                }
+                // Also after a restart, the same command made one event.
+                #expect(google.eventIDs(in: "alex@example.com").count == 2 && google.calendarRequests.count { !$0.isReading } == 1)
+            }
+        }
+    }
+
+    /// The proof that ends milestone M2: whatever an agent sends to the tools that read, only requests that read arrive at
+    /// Google.
     @Test func nothingButReading() async throws {
-        // A role with everything, also what it can't do yet.
+        #expect(configuration.scopes.allSatisfy { $0.rawValue.hasSuffix(".readonly") || $0 == .freeBusy })
+        // A role with everything, so that nothing but the tools themselves is in the way.
         let everything = try #require(Configuration.check(Array(text.replacing(
             #"["availability", "read"]"#, with: #"["availability", "read", "propose", "edit", "invite", "respond"]"#).utf8)).configuration)
         func quoted(_ text: String) -> String { JSONOutput.string(text).bytes.withReadableSpan { span in String(decoding: span.indices.map { span[$0] }, as: UTF8.self) } }
@@ -229,13 +267,15 @@ private func request(_ method: HTTPMethod, port: UInt16, _ target: String, heade
                 for value in texts + others { calls.append((tool.rawValue, base.merging([field: value]) { $1 })) }
             }
         }
+        // They need more than that.
         for name in ["add_event", "remove_event", "propose_event", "events.delete", ".."] { calls.append((name, ["event": #""lunch""#])) }
 
         try await run { folder, client in
             let account = Account(folder: folder, configuration: everything, client: client, now: { now })
+            try await folder.createLedger()
             try await signIn(account) { [google] page, port in
-                let scopes = try #require(page.split(separator: "&scope=").last?.prefix { $0 != "&" })
-                #expect(scopes.split(separator: "%20").allSatisfy { $0.hasSuffix(".readonly") || $0.hasSuffix("calendar.freebusy") }, "\(scopes)")
+                let scopes = try #require(page.split(separator: "&scope=").last?.prefix { $0 != "&" }).split(separator: "%20")
+                #expect(scopes.count == 4 && scopes.count { !$0.hasSuffix(".readonly") && !$0.hasSuffix("calendar.freebusy") } == 1, "\(scopes)")
                 _ = try await request(.get, port: port, "/signed-in?" + (try #require(google.allow(page: page))))
             }
             google.forgetSeen()
@@ -307,6 +347,7 @@ private func request(_ method: HTTPMethod, port: UInt16, _ target: String, heade
     @Test func commandLines() {
         typealias Command = PhotonCalendarCommand.Command
         #expect(Command(["serve", "--port", "0"]) == .tryOut(port: 0) && Command(["serve", "x"]) == .serve(folder: "x"))
+        #expect(Command(["create-ledger", "x"]) == .createLedger(folder: "x"))
         #expect(Command(["sign-in", "x"]) == .signIn(folder: "x") && Command(["sign-out", "x"]) == .signOut(folder: "x"))
         for wrong in [[], ["serve"], ["serve", "--prot"], ["check"], ["check", ""], ["key", "x"], ["serve", "a", "b"], ["serve", "--port", "65536"]] {
             #expect(Command(wrong) == nil, "\(wrong)")

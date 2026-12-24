@@ -1,7 +1,7 @@
 // Follows PhotonMail's Sources/Outbox/MessageOutbox.swift at 6f7f440, for changes. Security fixes go to both.
 
 package import AuditLog
-import CalendarCore
+package import CalendarCore
 import HTTPCore
 package import Policy
 import Synchronization
@@ -188,13 +188,21 @@ package final class ChangeDesk: Sendable {
     /// Never held while waiting, or together with another lock.
     private let state = Mutex(State())
 
-    /// - Parameter authorize: the role that the submitter has **now**, or `nil` if there is none or if its key was revoked. It
-    ///   is asked at each step and must answer at once.
+    /// - Parameters:
+    ///   - now: only for how far a role reaches and for the audit log. How long something waits goes by a clock that nobody can set.
+    ///   - authorize: the role that the submitter has **now**, or `nil` if there is none or if its key was revoked. It is asked
+    ///     at each step and must answer at once.
     package convenience init(
-        ledger: ChangeLedger, log: AuditLog, settings: Settings = Settings(), authorize: @escaping @Sendable (Submitter) -> ChangeAuthority?
+        ledger: ChangeLedger, log: AuditLog, now: @escaping @Sendable () -> Instant, settings: Settings = Settings(),
+        authorize: @escaping @Sendable (Submitter) -> ChangeAuthority?
     ) {
+        let clock = LedgerClock {
+            var reading = LedgerClock.system.read()
+            reading.wall = Int64(now().secondsSince1970)
+            return reading
+        }
         self.init(
-            ledger: ledger, settings: settings, clock: .system, write: { (record) async throws(AuditLogError) in try await log.record(record) },
+            ledger: ledger, settings: settings, clock: clock, write: { (record) async throws(AuditLogError) in try await log.record(record) },
             authorize: authorize)
     }
 

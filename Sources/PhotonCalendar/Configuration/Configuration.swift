@@ -3,6 +3,7 @@
 package import AgentInterface
 package import AuditLog
 package import CalendarCore
+package import Changes
 package import GoogleCalendar
 import HTTPCore
 package import Policy
@@ -45,13 +46,17 @@ package struct Configuration: Sendable, Equatable {
 
     package var setup: CalendarSetup { CalendarSetup(calendars: calendars, zone: zone, known: known) }
 
-    /// What the login needs so that all agents can read what their roles allow, and no more.
+    /// Whether some agent may ask for changes. Otherwise nothing that changes events is even loaded.
+    package var hasChanges: Bool { agents.contains { !$0.role.actions.isDisjoint(with: [.propose, .edit, .invite]) } }
+
+    /// What the login needs so that all agents can do what their roles allow, and no more.
     package var scopes: Set<GoogleScope> {
         var scopes: Set<GoogleScope> = [.calendarList]
         for agent in agents {
             if agent.role.actions.contains(.availability) { scopes.insert(.freeBusy) }
             if agent.role.actions.contains(.read) { scopes.insert(.readEvents) }
         }
+        if hasChanges { scopes.insert(.changeEvents) }
         return scopes
     }
 
@@ -124,6 +129,10 @@ package struct OwnFolder: Sendable {
     package init(_ path: String) { self.path = path }
 
     package var logins: LoginFile { LoginFile(folder: path) }
+    package var ledger: ChangeLedger { ChangeLedger(folder: path) }
+
+    /// **Only for the owner's own command.** An empty ledger has counted nothing, so nothing else may make one.
+    package func createLedger() async throws(LedgerError) { try await ledger.create() }
 
     package func check() throws(Problem) -> ConfigurationCheck {
         let bytes: [UInt8]?

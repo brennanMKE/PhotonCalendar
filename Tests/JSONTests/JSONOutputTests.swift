@@ -15,6 +15,17 @@ private func parsed(_ text: String) throws -> Any {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct JSONOutputTests {
+    /// What was read is written again with the same meaning, but for what is changed.
+    @Test func valuesThatWereRead() throws {
+        let source = #"{"a\"b":[1,-2,true,null,"x\u202e\\"],"keep":{"k":{}},"old":1,"empty":[]}"#
+        func read(_ text: String) throws -> JSONValue { try ByteBuffer(bytes: text.utf8).withReadableSpan { try JSONReader.read($0).value } }
+        let value = try read(source)
+        #expect(text(.read(value)) == source)
+        #expect(text(.changed(value, [.init("old", ["n": .integer(2)]), .init("new", "y")])) == #"{"a\"b":[1,-2,true,null,"x\u202e\\"],"keep":{"k":{}},"empty":[],"old":{"n":2},"new":"y"}"#)
+        #expect(text(.changed(try read("{}"), [])) == "{}")
+    }
+
+
     @Test func everyKindOfValue() {
         let value: JSONOutput = [
             "text": "a", "number": .integer(.min), "yes": .boolean(true), "no": .boolean(false), "nothing": .null, "list": [.integer(1), "b", []],

@@ -16,6 +16,10 @@ package indirect enum JSONOutput: Sendable {
     case base64(ByteBuffer)
     /// A string that holds another JSON text.
     case encoded(JSONOutput)
+    /// A value that was read before, unchanged.
+    case read(JSONValue)
+    /// An object that was read before, with these members instead of its own of the same name. All others stay.
+    case changed(JSONValue, [Member])
 
     package struct Member: Sendable {
         let key: StaticString
@@ -124,12 +128,35 @@ package struct JSONPieces: Sendable {
         case .integer(let number): output += Array(String(number).utf8)
         case .boolean(let isTrue): Self.append(isTrue ? "true" : "false", to: &output)
         case .null: Self.append("null", to: &output)
+        case .read(let value): write(read: value, with: [], to: &output)
+        case .changed(let value, let members): write(read: value, with: members, to: &output)
         case .base64(let bytes):
             output.append(0x22)
             steps.append(.base64(bytes, 0))
         case .encoded(let value):
             output.append(0x22)
             steps.append(.encoded(JSONPieces(value)))
+        }
+    }
+
+    private mutating func write(read value: JSONValue, with new: [JSONOutput.Member], to output: inout [UInt8]) {
+        switch value.content {
+        case .object(let members):
+            let kept = members.filter { member in !new.contains { member.key.elementsEqual($0.key.description.utf8) } }
+            let all = kept.map { (String(decoding: $0.key, as: UTF8.self), JSONOutput.read($0.value)) } + new.map { ($0.key.description, $0.value) }
+            output.append(0x7B)
+            steps.append(.bytes("}"))
+            for (index, member) in all.enumerated().reversed() {
+                steps.append(.value(member.1))
+                steps.append(.bytes(":"))
+                steps.append(.value(.string(member.0)))
+                if index > 0 { steps.append(.bytes(",")) }
+            }
+        case .array(let values): write(.array(values.map { .read($0) }), to: &output)
+        case .string(let bytes): write(.string(String(decoding: bytes, as: UTF8.self)), to: &output)
+        case .integer(let number): write(.integer(Int64(number)), to: &output)
+        case .boolean(let isTrue): write(.boolean(isTrue), to: &output)
+        case .null: write(.null, to: &output)
         }
     }
 

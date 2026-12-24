@@ -102,7 +102,9 @@ struct GoogleSetup {
             #expect(try list.date(of: gym, key: .instant(at(31))) == nil)
             #expect(try await source.event(EventID("none")!, in: main) == EventList([]))
             google.fail(.text(#"{"id":"x","etag":"1","recurrence":["RRULE:FREQ=DAILY"],"start":{"date":"2027-06-02"},"end":{"date":"2027-06-03"}}"#))
-            #expect(try await source.event(EventID("x")!, in: main) == EventList([]))
+            // Without the id that its dates share, nobody knows whether some were changed.
+            let series = try await source.event(EventID("x")!, in: main)
+            #expect(series.events.count == 1 && series.isCut)
             // They would stand for the calendar itself.
             google.forgetSeen()
             for id in [".", ".."] { #expect(try await source.event(EventID(id)!, in: main) == EventList([])) }

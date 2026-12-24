@@ -27,6 +27,7 @@ package final class ScriptedGoogle: HTTPHandler {
         package let path: String
         package let query: String
         package let body: String
+        package var ifMatch: String?
         package var isReading: Bool { method == "GET" || (method == "POST" && path == "/calendar/v3/freeBusy") }
     }
 
@@ -35,6 +36,8 @@ package final class ScriptedGoogle: HTTPHandler {
         /// Answers with this text and status 200.
         case text(String)
         case hangUp
+        /// Does what was asked, but the answer gets lost.
+        case hangUpAfterwards
     }
 
     private struct State {
@@ -43,6 +46,8 @@ package final class ScriptedGoogle: HTTPHandler {
         var items: [String: [Item]] = [:]
         var seen: [Seen] = []
         var failures: [Failure] = []
+        var changeFailures: [Failure] = []
+        var lastVersion = 100
         var pageSize = 2
         var accessTokens: Set<String> = []
         var tokensGiven = 0
@@ -70,8 +75,23 @@ package final class ScriptedGoogle: HTTPHandler {
         }
     }
 
+    package func forgetFailures() { state.withLock { ($0.failures, $0.changeFailures) = ([], []) } }
     /// The next requests to the Calendar API fail like this, one after the other.
     package func fail(_ failures: Failure...) { state.withLock { $0.failures += failures } }
+    /// The next requests that change something fail like this. Others work.
+    package func failChanges(_ failures: Failure...) { state.withLock { $0.changeFailures += failures } }
+
+    /// The JSON of an event as it is now.
+    package func event(_ id: String, in calendar: String) -> String? { state.withLock { $0.items[calendar]?.first { $0.id == id }?.json } }
+    package func eventIDs(in calendar: String) -> [String] { state.withLock { $0.items[calendar]?.map(\.id) ?? [] } }
+
+    /// The owner changes an event, in Google's own app.
+    package func edit(_ id: String, in calendar: String, title: String) {
+        state.withLock { state in
+            guard let index = state.items[calendar]?.firstIndex(where: { $0.id == id }), let old = Self.value(state.items[calendar]![index].json) else { return }
+            _ = Self.store(.changed(old, [.init("summary", .string(title))]), as: id, in: calendar, &state)
+        }
+    }
     package func endAccessTokens() { state.withLock { $0.accessTokens = [] } }
     package func endLogin() { state.withLock { $0.isLoginValid = false; $0.accessTokens = [] } }
 
@@ -91,10 +111,13 @@ package final class ScriptedGoogle: HTTPHandler {
         var headers: [String: String] = [:]
         for index in 0..<request.headers.count { headers[request.headers.nameString(at: index).lowercased()] = request.headers.valueString(at: index) }
         let received = try await request.body.collect(upTo: 1 << 20), body = received.readableView.string(in: received)
-        let seen = Seen(host: headers["host"] ?? "", method: "\(request.method)".uppercased(), path: request.string(of: request.path),
+        var seen = Seen(host: headers["host"] ?? "", method: "\(request.method)".uppercased(), path: request.string(of: request.path),
                         query: request.string(of: request.query), body: body)
+        seen.ifMatch = headers["if-match"]
+        let isChange = seen.host == "www.googleapis.com" && !seen.isReading
         let failure = state.withLock { state -> Failure? in
             state.seen.append(seen)
+            if isChange, !state.changeFailures.isEmpty { return state.changeFailures.removeFirst() }
             return seen.host == "www.googleapis.com" && !state.failures.isEmpty ? state.failures.removeFirst() : nil
         }
         switch failure {
@@ -104,6 +127,9 @@ package final class ScriptedGoogle: HTTPHandler {
             return response
         case .text(let text)?: return Self.answer(200, text)
         case .hangUp?: throw CancellationError()
+        case .hangUpAfterwards?:
+            _ = calendar(seen, received)
+            throw CancellationError()
         case nil: break
         }
         if seen.host == "oauth2.googleapis.com" { return signIn(seen) }
@@ -158,13 +184,36 @@ package final class ScriptedGoogle: HTTPHandler {
             case ("GET", "users", 5): return page(state.calendars.map(\.entry))
             case ("GET", "calendars", 5) where parts[4] == "events":
                 guard let items = state.items[parts[3]] else { return missing }
+                if let shared = fields["iCalUID"] {
+                    return page(items.map(\.json).filter { Self.value($0)?.text("iCalUID") == shared })
+                }
                 guard let from = fields["timeMin"].flatMap(InternetTime.init)?.instant, let to = fields["timeMax"].flatMap(InternetTime.init)?.instant,
                       fields["singleEvents"] == "true"
                 else { return Self.answer(400, "{}") }
-                return page(items.filter { $0.start < to && $0.end > from }.map(\.json))
+                return page(items.filter { $0.start < to && $0.end > from && !$0.json.contains(#""recurrence""#) }.map(\.json))
             case ("GET", "calendars", 6) where parts[4] == "events":
                 guard let item = state.items[parts[3]]?.first(where: { $0.id == parts[5] }) else { return missing }
                 return Self.answer(200, item.json)
+            case ("POST", "calendars", 5) where parts[4] == "events":
+                guard state.items[parts[3]] != nil, let new = Self.value(request.body), let id = new.text("id") else { return missing }
+                guard !state.items[parts[3]]!.contains(where: { $0.id == id }) else { return Self.answer(409, #"{"error":{"code":409,"errors":[{"reason":"duplicate"}]}}"#) }
+                let owner: JSONOutput = ["email": .string("alex@example.com"), "self": .boolean(true)]
+                let event = JSONOutput.changed(new, [
+                    .init("status", "confirmed"), .init("iCalUID", .string(id + "@google.com")), .init("creator", owner), .init("organizer", owner),
+                ])
+                return Self.store(event, as: id, in: parts[3], &state) ?? Self.answer(400, "{}")
+            case ("PUT", "calendars", 6), ("DELETE", "calendars", 6):
+                guard parts[4] == "events", let index = state.items[parts[3]]?.firstIndex(where: { $0.id == parts[5] }),
+                      let old = Self.value(state.items[parts[3]]![index].json)
+                else { return missing }
+                if let version = request.ifMatch, version != old.text("etag") { return Self.answer(412, #"{"error":{"code":412}}"#) }
+                if request.method == "DELETE" {
+                    guard old.text("status") != "cancelled" else { return Self.answer(410, #"{"error":{"code":410}}"#) }
+                    _ = Self.store(.changed(old, [.init("status", "cancelled")]), as: parts[5], in: parts[3], &state)
+                    return Self.answer(204, "")
+                }
+                guard let new = Self.value(request.body) else { return Self.answer(400, "{}") }
+                return Self.store(.read(new), as: parts[5], in: parts[3], &state) ?? Self.answer(400, "{}")
             case ("POST", "freeBusy", 3):
                 let value = body.withReadableSpan { try? JSONReader.read($0).value }
                 guard let from = value?.text("timeMin").flatMap(InternetTime.init)?.instant, let to = value?.text("timeMax").flatMap(InternetTime.init)?.instant
@@ -180,6 +229,27 @@ package final class ScriptedGoogle: HTTPHandler {
             default: return missing
             }
         }
+    }
+
+    /// Gives the event a new version. Nil if it isn't one.
+    private static func store(_ event: JSONOutput, as id: String, in calendar: String, _ state: inout State) -> HTTPResponse? {
+        guard let read = value(text(event)), let start = moment(read.member("start")), let end = moment(read.member("end")), start <= end else { return nil }
+        state.lastVersion += 1
+        let json = text(.changed(read, [.init("etag", .string("\"\(state.lastVersion)\""))]))
+        state.items[calendar]?.removeAll { $0.id == id }
+        state.items[calendar]?.append(Item(id: id, start: start, end: end, json: json))
+        state.items[calendar]?.sort { $0.start < $1.start }
+        return answer(200, json)
+    }
+
+    private static func value(_ json: String) -> JSONValue? { ByteBuffer(bytes: json.utf8).withReadableSpan { try? JSONReader.read($0).value } }
+    private static func text(_ json: JSONOutput) -> String {
+        let bytes = json.bytes
+        return bytes.readableView.string(in: bytes)
+    }
+    private static func moment(_ point: JSONValue?) -> Instant? {
+        if let time = point?.text("dateTime") { return InternetTime(time)?.instant }
+        return point?.text("date").flatMap { InternetTime($0) }.flatMap { CivilTime(date: $0.date, hour: 0, minute: 0) }.map { ZonedTime($0, in: .utc).instant }
     }
 
     private static func answer(_ status: Int, _ json: String) -> HTTPResponse {
