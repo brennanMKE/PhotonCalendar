@@ -284,9 +284,11 @@ package struct PlannedChange: Sendable, Equatable {
     }
 
     /// Everybody but the owner who is a guest of one of these dates. Nil if not all of them are known.
+    ///
+    /// Also of cancelled ones: a server may tell them if the series changes.
     package static func guests(of dates: [Event]) -> Set<EmailAddress>? {
         var people: Set<EmailAddress> = []
-        for date in dates where date.status != .cancelled {
+        for date in dates {
             guard !date.guests.isCut else { return nil }
             for guest in date.guests.items where !guest.isOwner {
                 guard let address = guest.person.address else { return nil }

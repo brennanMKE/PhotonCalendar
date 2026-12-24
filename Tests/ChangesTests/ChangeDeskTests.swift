@@ -14,10 +14,11 @@ private func time(_ day: Int = 1) -> EventTime {
     return .timed(start: from, end: to)!
 }
 
-private func event(_ id: String = "e", version: String = "v1", title: String = "Gym", rule: String? = nil, repetition: Event.Repetition? = nil, guests: [String] = []) throws -> Event {
+private func event(_ id: String = "e", version: String = "v1", title: String = "Gym", rule: String? = nil, repetition: Event.Repetition? = nil, guests: [String] = [],
+                   status: Event.Status = .confirmed) throws -> Event {
     Event(
         id: EventID(id)!, calendar: calendar, version: EventVersion(version)!, time: time(),
-        repetition: try repetition ?? rule.map { .series(try Repeats(lines: ["RRULE:" + $0], for: time())) } ?? .none, organizer: .owner, title: title,
+        repetition: try repetition ?? rule.map { .series(try Repeats(lines: ["RRULE:" + $0], for: time())) } ?? .none, status: status, organizer: .owner, title: title,
         guests: LimitedList(guests.map { Guest(person: Person(name: nil, address: $0)) }, limit: 10))
 }
 
@@ -291,12 +292,14 @@ private final class Writer: CalendarWriter {
     @Test func guestsOfSingleDates() async throws {
         let series = try event(rule: "FREQ=WEEKLY;COUNT=3"), key = OccurrenceKey(time(8))
         let own = try event("e_2", repetition: .changedDate(of: series.id, key), guests: ["kim@example.com"])
-        for (dates, expected) in [([], .ready), ([own], .waitingForApproval)] as [([Event], ChangeDesk.Status)] {
+        // A server may tell the guests of a cancelled one too.
+        let cancelled = try event("e_3", repetition: .changedDate(of: series.id, key), guests: ["robin@example.com"], status: .cancelled)
+        for (dates, expected) in [([], .ready), ([own], .waitingForApproval), ([own, cancelled], .waitingForApproval), ([cancelled], .waitingForApproval)] as [([Event], ChangeDesk.Status)] {
             let changed = ChangedEvent(date: EventDate(event: series, time: series.time, key: OccurrenceKey(series.time)), changedDates: dates)
             var edits = EventEdits()
             edits.title = "Run"
             for (index, change) in try [PlannedChange.removing(changed, scope: .all), .changing(changed, edits, scope: .all, newID: EventID("n")!)].enumerated() {
-                #expect(try await desk.submit(submission(change, "\(dates.count) \(index)")).status == expected)
+                #expect(try await desk.submit(submission(change, "\(dates.map(\.id.value)) \(index)")).status == expected)
                 #expect(change.people.count == dates.count)
             }
         }

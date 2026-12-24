@@ -530,6 +530,11 @@ package final class ChangeDesk: Sendable {
             case .refused(let refusal): throw .role(refusal)
             }
         }
+        // Whoever else is told, such as a guest of a date that was cancelled by itself.
+        if !needsApproval, !submission.change.people.isEmpty {
+            guard authority.role.actions.contains(.invite) else { throw .role(.hasGuests) }
+            needsApproval = true
+        }
         return (authority, needsApproval)
     }
 
