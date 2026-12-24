@@ -1,5 +1,5 @@
-import CalendarCore
-import HTTPCore
+package import CalendarCore
+package import HTTPCore
 import JSON
 
 // What Google's Calendar API answers (its version 3), as far as PhotonCalendar uses it. Everything unknown leads to the
@@ -48,12 +48,19 @@ extension CalendarEntry {
 }
 
 /// What is needed to read the events of one calendar.
-struct GoogleEventReader: Sendable {
+package struct GoogleEventReader: Sendable {
     let calendar: CalendarID
     /// For times that don't name a zone of their own.
     let zone: Zone
     /// The address of the login, which is also the id of its main calendar.
     let owner: EmailAddress?
+
+    package init(calendar: CalendarID, zone: Zone, owner: EmailAddress?) { (self.calendar, self.zone, self.owner) = (calendar, zone, owner) }
+
+    /// The events in one answer.
+    package func events(in body: ByteBuffer) throws(SourceError) -> [Event] {
+        try GooglePage(try GoogleJSON.read(body)) { value throws(SourceError) in try event(value) }.items
+    }
 
     /// Nil for an event that was deleted.
     func event(_ value: JSONValue) throws(SourceError) -> Event? {

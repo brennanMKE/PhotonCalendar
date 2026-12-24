@@ -65,6 +65,8 @@ let package = Package(
             // Reads certificates and keys. No certificate is asked for.
             photon("ACME"),
         ], swiftSettings: swiftSettings),
+        // Benchmarks, for development only: not a product. See docs/benchmarks/README.md.
+        .executableTarget(name: "CalendarBench", dependencies: ["CalendarCore", "GoogleCalendar", "PhotonCalendar", photon("HTTPCore")], swiftSettings: swiftSettings),
         library("CalendarTestSupport", ["CalendarCore", "JSON", photon("HTTPCore")]),
 
         tests("CalendarCore", fixtures: true),

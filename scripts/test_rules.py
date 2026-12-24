@@ -95,6 +95,7 @@ class SourceRules(unittest.TestCase):
     def test_unsafe_pointers_only_for_system_calls(self):
         self.assertEqual(source_problems({"AuditLog/FileCalls.swift": "let p: UnsafeRawPointer"}), [])
         self.assertEqual(len(source_problems({"AuditLog/AuditFile.swift": "let p: UnsafeRawPointer"})), 1)
+        self.assertEqual(source_problems({"CalendarBench/System.swift": "let p: UnsafeRawPointer"}), [])
 
     def test_comments_are_ignored(self):
         self.assertEqual(source_problems({"Changes/A.swift": "/// Never use DispatchQueue.\n"}), [])

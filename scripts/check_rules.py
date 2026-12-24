@@ -38,6 +38,8 @@ FORBIDDEN_CODE = {
 UNSAFE_CODE = r"\bUnsafe\w*Pointer\b|\bwithUnsafe\w+|\bunsafeBitCast\b"
 # The only file with unsafe pointers: some calls of the system need them.
 UNSAFE_FILE = "AuditLog/FileCalls.swift"
+# Benchmarks may have them too, and measure providers. They are in no product.
+BENCHMARKS = "CalendarBench"
 
 IMPORT = re.compile(
     r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?"
@@ -85,7 +87,7 @@ def package_problems(package):
         for other in sorted(reachable(name) & banned):
             problems.append(f"{name} must not depend on {other}")
     for name, dependencies in edges.items():
-        if kinds[name] == "test":
+        if kinds[name] == "test" or name == BENCHMARKS:
             continue
         for used, users in ONLY_USERS.items():
             if used in dependencies and name not in users:
@@ -93,8 +95,8 @@ def package_problems(package):
         if "HTTPTestSupport" in dependencies and name != "CalendarTestSupport":
             problems.append(f"{name} ships and must not depend on HTTPTestSupport")
     for product in package["products"]:
-        if "CalendarTestSupport" in product["targets"]:
-            problems.append(f"product {product['name']} must not contain CalendarTestSupport")
+        for target in {"CalendarTestSupport", BENCHMARKS} & set(product["targets"]):
+            problems.append(f"product {product['name']} must not contain {target}")
     return problems
 
 
@@ -115,7 +117,7 @@ def source_problems(files):
         for pattern, reason in FORBIDDEN_CODE.items():
             if re.search(pattern, code):
                 problems.append(f"{path}: {reason}")
-        if path != UNSAFE_FILE and re.search(UNSAFE_CODE, code):
+        if path != UNSAFE_FILE and target != BENCHMARKS and re.search(UNSAFE_CODE, code):
             problems.append(f"{path}: unsafe pointers are not allowed")
     return problems
 
