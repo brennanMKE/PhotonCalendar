@@ -51,6 +51,35 @@ private func content(_ event: Event) throws -> EventContent {
         #expect(try ICalendar(bytes).root.properties.first?.value == "é")
     }
 
+    /// Everybody can send such an invitation. Each rule alone is within its limit.
+    @Test func manyRulesAreRefusedQuickly() throws {
+        func zone(_ name: String, _ parts: Int, _ part: String) -> String {
+            "BEGIN:VTIMEZONE\nTZID:\(name)\n" + String(repeating: "BEGIN:STANDARD\nTZOFFSETFROM:+0000\nTZOFFSETTO:+0000\n\(part)\nEND:STANDARD\n", count: parts) + "END:VTIMEZONE\n"
+        }
+        let start = "DTSTART;TZID=X:20270602T090000"
+        let long = try object(start, zones: zone("X", 2000, "DTSTART:16500101T000000\nRRULE:FREQ=DAILY;COUNT=999999999")), clock = ContinuousClock()
+        var found: ICalendarError?
+        let duration = clock.measure { found = problem { try events(long) } }
+        #expect(found == .unsupported && duration < .seconds(20), "\(duration)")
+        // Without rules, but with many times. Each could have its own name too.
+        let dates = "\(start)\nRRULE:FREQ=DAILY" + (1...1500).map { "\nEND:VEVENT\nBEGIN:VEVENT\nUID:1\nRECURRENCE-ID;TZID=X:20270602T09\(10 + $0 % 50)00\n\(start)" }.joined()
+        #expect(problem { try events(object(dates, zones: zone("X", 2000, "DTSTART:19700101T000000"))) } == .unsupported)
+        // A list has a limit for all its objects together, and what one object takes counts for the next.
+        let work = WorkLimit(150_000)
+        #expect(problem { try reader.events(in: long, id: id, version: version, work: work) } == .unsupported && work.left == 0)
+        let small = try object(start, zones: zone("X", 1, "DTSTART:19700101T000000"))
+        #expect(problem { try reader.events(in: small, id: id, version: version, work: work) } == .unsupported)
+        #expect(try events(small).count == 1)
+    }
+
+    /// Any property can name a zone, and its value can be anything.
+    @Test(arguments: ["-999", "0000", "9999", "99999999", "tomorrow", "+123"]) func strangeYears(value: String) throws {
+        var object = try object("DTSTART:20270602T090000Z\nDTEND:20270602T100000Z\nSUMMARY:Lunch\nX-A;TZID=Europe/Paris:\(value)")
+        let old = try content(try #require(try events(object).first)), new = try EventContent(time: old.time, title: "Dinner")
+        try object.replace(nil, old, with: new, owner: alex, reader: reader, at: now)
+        #expect(try events(object).first?.title?.text.untrustedValue == "Dinner")
+    }
+
     @Test func writingFoldsLines() throws {
         let long = String(repeating: "é👩‍👧,\\", count: 100)
         let object = ICalendar(root: .init(name: "VCALENDAR", properties: [try #require(.text("X-LONG", long))]))
@@ -219,7 +248,7 @@ private func content(_ event: Event) throws -> EventContent {
             let date = try #require(CivilDate(year: 2026, month: 1, day: 5)?.adding(days: day))
             for hour in [0, 12] {
                 let time = CivilTime(date: date, hour: hour, minute: 30)!
-                #expect(try ICalendarZones.instant(of: time, in: component) == ZonedTime(time, in: zone).instant, "\(name) \(time)")
+                #expect(try ICalendarZones(component).instant(of: time, in: component) == ZonedTime(time, in: zone).instant, "\(name) \(time)")
             }
         }
     }

@@ -100,6 +100,7 @@ extension ICalendar {
     /// Takes out dates that were changed by themselves and that the series doesn't have any more.
     private mutating func removeLostDates(_ new: EventContent, _ reader: ICalendarReader) throws(ICalendarError) {
         let zones = ICalendarZones(root)
+        let work = WorkLimit()
         var kept: [Component] = []
         for component in root.components {
             if component.name == "VEVENT", let property = try component.one("RECURRENCE-ID") {
@@ -108,7 +109,7 @@ extension ICalendar {
                 case .time(let time, _): .instant(time.instant)
                 }
                 guard let repeats = new.repeats else { continue }
-                do { guard try Series(time: new.time, repeats: repeats).contains(key) else { continue } } catch { throw .unsupported }
+                do { guard try Series(time: new.time, repeats: repeats).contains(key, work: work) else { continue } } catch { throw .unsupported }
             }
             kept.append(component)
         }

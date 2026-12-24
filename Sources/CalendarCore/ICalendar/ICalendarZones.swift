@@ -12,12 +12,18 @@ struct ICalendarZones {
     }
 
     private let components: [ICalendar.Component]
+    private let work: WorkLimit
 
-    init(_ root: ICalendar.Component) { components = root.components.filter { $0.name == "VTIMEZONE" } }
+    init(_ root: ICalendar.Component, work: WorkLimit = WorkLimit()) {
+        components = root.components.filter { $0.name == "VTIMEZONE" }
+        self.work = work
+    }
 
     func zone(_ name: String) throws(ICalendarError) -> Found {
         if let zone = Self.known(name) { return .zone(zone) }
-        for component in components where try component.value("TZID") == name {
+        for component in components {
+            do { try work.spend(1) } catch { throw .unsupported }
+            guard try component.value("TZID") == name else { continue }
             if let place = try component.value("X-LIC-LOCATION"), let zone = Self.known(place) { return .zone(zone) }
             return .described(component)
         }
@@ -37,13 +43,13 @@ struct ICalendarZones {
     }
 
     /// The moment at which a clock shows `time`, by the rules in a `VTIMEZONE`.
-    static func instant(of time: CivilTime, in component: ICalendar.Component) throws(ICalendarError) -> Instant {
+    func instant(of time: CivilTime, in component: ICalendar.Component) throws(ICalendarError) -> Instant {
         // Each part says when its offset begins, on the clock before it.
         var latest: (start: Int, offset: Int)?, earliest: (start: Int, offset: Int)?
         let seconds = time.secondsAsUTC
         for part in component.components where part.name == "STANDARD" || part.name == "DAYLIGHT" {
-            guard case .clock(let start)? = try part.value("DTSTART").flatMap({ DateText($0) }), let before = try part.value("TZOFFSETFROM").flatMap(offset),
-                  let after = try part.value("TZOFFSETTO").flatMap(offset)
+            guard case .clock(let start)? = try part.value("DTSTART").flatMap({ DateText($0) }), let before = try part.value("TZOFFSETFROM").flatMap(Self.offset),
+                  let after = try part.value("TZOFFSETTO").flatMap(Self.offset)
             else { throw .malformed }
             if earliest.map({ start.secondsAsUTC < $0.start }) ?? true { earliest = (start.secondsAsUTC, before) }
             // As if the clock showed UTC, because only times on the clock are compared.
@@ -53,8 +59,10 @@ struct ICalendarZones {
             else { throw .malformed }
             var starts = [start.secondsAsUTC]
             do {
+                // Also for a part without a rule.
+                try work.spend(10)
                 let lines = part.all("RRULE").map(\.line) + part.all("RDATE").map(\.line)
-                starts += try Series(time: moment, repeats: Repeats(lines: lines, for: moment)).occurrences(in: range, daysIn: .utc, limit: 100).items
+                starts += try Series(time: moment, repeats: Repeats(lines: lines, for: moment)).occurrences(in: range, daysIn: .utc, limit: 100, work: work).items
                     .map { $0.time.span(daysIn: .utc).start.secondsSince1970 }
             } catch { throw .unsupported }
             // A time that is skipped still has the offset before (RFC 5545 section 3.3.5).
@@ -97,7 +105,8 @@ struct ICalendarZones {
     ///
     /// It is right from the year before `year` on. If the zone has no simple rule, for eleven years.
     static func component(for zone: Zone, from year: Int) -> ICalendar.Component {
-        let years = max(1, year - 1)...min(9999, year + 10)
+        // It comes from a server, so it can be any number.
+        let year = min(max(year, 1), 9999), years = max(1, year - 1)...min(9999, year + 10)
         var changes: [Change] = []
         var instant = ZonedTime(CivilTime(date: CivilDate(uncheckedYear: years.lowerBound, month: 1, day: 1), hour: 0, minute: 0)!, in: zone).instant.secondsSince1970
         let end = ZonedTime(CivilTime(date: CivilDate(uncheckedYear: years.upperBound, month: 12, day: 31), hour: 0, minute: 0)!, in: zone).instant.secondsSince1970

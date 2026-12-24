@@ -31,6 +31,7 @@ package struct Expansion: Sendable, Equatable {
         var changed: [EventID: Set<OccurrenceKey>] = [:]
         for case let (id, key) in events.compactMap(\.changedDate) { changed[id, default: []].insert(key) }
 
+        let work = WorkLimit()
         var dates: [EventDate] = [], unclear: [Event] = [], isCut = false
         for event in events where event.status != .cancelled {
             switch event.repetition {
@@ -43,7 +44,7 @@ package struct Expansion: Sendable, Equatable {
                 let without = changed[event.id] ?? []
                 do throws(RepeatError) {
                     // Those that were changed are left out below, so ask for that many more.
-                    let found = try Series(time: event.time, repeats: repeats).occurrences(in: range, daysIn: zone, limit: limit + without.count)
+                    let found = try Series(time: event.time, repeats: repeats).occurrences(in: range, daysIn: zone, limit: limit + without.count, work: work)
                     dates += found.items.filter { !without.contains($0.key) }.map { EventDate(event: event, time: $0.time, key: $0.key) }
                     isCut = isCut || found.isCut
                 } catch {

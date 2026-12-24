@@ -27,7 +27,8 @@ package struct Series: Sendable, Hashable {
     /// - Parameters:
     ///   - zone: where the days of an all-day event begin and end.
     ///   - limit: most dates to give.
-    package func occurrences(in range: TimeSpan, daysIn zone: Zone, limit: Int) throws(RepeatError) -> Occurrences {
+    ///   - work: a limit for more than this series.
+    package func occurrences(in range: TimeSpan, daysIn zone: Zone, limit: Int, work: WorkLimit? = nil) throws(RepeatError) -> Occurrences {
         var found: [Occurrence] = []
         // From before the first date that can reach into the range, to after the last one that can start in it.
         let length = time.span(daysIn: zone).length
@@ -38,7 +39,7 @@ package struct Series: Sendable, Hashable {
         func take(_ time: EventTime, _ key: OccurrenceKey) {
             if !repeats.removed.contains(key), time.span(daysIn: zone).overlaps(range) { found.append(Occurrence(key: key, time: time)) }
         }
-        try forEachByRule(from: lower, through: upper) { (time, key) -> Bool in
+        try forEachByRule(from: lower, through: upper, work) { (time, key) -> Bool in
             take(time, key)
             return found.count <= limit
         }
@@ -50,20 +51,20 @@ package struct Series: Sendable, Hashable {
     }
 
     /// Whether the series has this date.
-    package func contains(_ key: OccurrenceKey) throws(RepeatError) -> Bool {
+    package func contains(_ key: OccurrenceKey, work: WorkLimit? = nil) throws(RepeatError) -> Bool {
         if repeats.removed.contains(key) { return false }
         if repeats.added.contains(key) { return true }
-        return try position(byRule: key) != nil
+        return try position(byRule: key, work: work) != nil
     }
 
     /// How many dates the first one and the rule give before `key`. Nil if they don't give `key`.
-    func position(byRule key: OccurrenceKey) throws(RepeatError) -> Int? {
+    func position(byRule key: OccurrenceKey, work: WorkLimit? = nil) throws(RepeatError) -> Int? {
         guard let start = time.starting(at: key), let day = start.startDate.adding(days: 1) else { return nil }
         var count = 0
         var position: Int?
         var lower = CivilDate(dayNumber: day.dayNumber - 2) ?? day
         if case .count = repeats.rule?.end { lower = time.startDate }
-        try forEachByRule(from: lower, through: day) { _, other in
+        try forEachByRule(from: lower, through: day, work) { _, other in
             if other == key { position = count }
             count += 1
             return other < key
@@ -73,11 +74,13 @@ package struct Series: Sendable, Hashable {
 
     /// The first date and those that the rule gives, in order, with those taken out.
     /// - Parameter body: returns whether to go on.
-    private func forEachByRule(from lower: CivilDate, through upper: CivilDate, _ body: (EventTime, OccurrenceKey) -> Bool) throws(RepeatError) {
+    private func forEachByRule(
+        from lower: CivilDate, through upper: CivilDate, _ work: WorkLimit?, _ body: (EventTime, OccurrenceKey) -> Bool
+    ) throws(RepeatError) {
         guard body(time, OccurrenceKey(time)), let rule = repeats.rule else { return }
         var left = Int.max
         if case .count(let count) = rule.end { left = count - 1 }
-        var dates = RuleDates(rule, first: time.startDate, from: lower, through: upper)
+        var dates = RuleDates(rule, first: time.startDate, from: lower, through: upper, work: work)
         while left > 0, let date = try dates.next() {
             guard let next = time.starting(on: date) else { continue }
             let key = OccurrenceKey(next)

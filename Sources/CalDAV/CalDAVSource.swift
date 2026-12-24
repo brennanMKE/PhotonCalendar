@@ -151,12 +151,13 @@ package final class CalDAVSource: CalendarSource {
             </C:comp-filter></C:comp-filter></C:filter></C:calendar-query>
             """)
         let reader = try await reader(for: calendar)
+        let work = WorkLimit()
         var events: [Event] = [], isCut = list.isCut, names: [EventID: String] = [:]
         for item in list.items {
             guard let name = folder.path.name(of: item.path) else { continue }
             let id = CalDAVNames.id(of: name)
             // One broken object, which anybody could send, doesn't hide all the others.
-            guard let (object, version) = Stored.parts(item), let found = try? reader.events(in: object, id: id, version: version) else {
+            guard let (object, version) = Stored.parts(item), let found = try? reader.events(in: object, id: id, version: version, work: work) else {
                 isCut = true
                 continue
             }

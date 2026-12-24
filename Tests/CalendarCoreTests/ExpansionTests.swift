@@ -52,6 +52,16 @@ import Testing
         #expect(found.dates.count == 5)
     }
 
+    /// Each of them alone could be worked out.
+    @Test func manyLongSeriesAreUnclear() throws {
+        let first = try #require(CivilDate(year: 1650, month: 1, day: 1)), time = try #require(EventTime.allDay(start: first, end: first.adding(days: 1)!))
+        let events = try (1...30).map { number in
+            try event("e\(number)", time, .series(try Repeats(lines: ["RRULE:FREQ=DAILY;COUNT=999999999"], for: time)))
+        }
+        let result = try expand(events)
+        #expect(!result.dates.isEmpty && result.unclear.count > 20 && result.unclear.count < 30)
+    }
+
     @Test func limit() throws {
         let found = try expand([daily("RRULE:FREQ=DAILY"), event("late", day(2))], limit: 3)
         #expect(found.isCut)

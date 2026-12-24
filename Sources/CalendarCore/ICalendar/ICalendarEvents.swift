@@ -17,8 +17,13 @@ package struct ICalendarReader: Sendable {
     /// - Parameters:
     ///   - id: names the object at the server. A date that was changed by itself gets an id made of this one and its date.
     ///   - version: of the whole object.
-    package func events(in object: ICalendar, id: EventID, version: EventVersion) throws(ICalendarError) -> [Event] {
-        let zones = ICalendarZones(object.root), components = object.root.components.filter { $0.name == "VEVENT" }
+    ///   - work: a limit for all objects of a list together. One object may take a fifth of it at most.
+    package func events(in object: ICalendar, id: EventID, version: EventVersion, work: WorkLimit = WorkLimit()) throws(ICalendarError) -> [Event] {
+        try work.part(200_000) { part in Result { () throws(ICalendarError) in try events(in: object, id: id, version: version, ICalendarZones(object.root, work: part)) } }.get()
+    }
+
+    private func events(in object: ICalendar, id: EventID, version: EventVersion, _ zones: ICalendarZones) throws(ICalendarError) -> [Event] {
+        let components = object.root.components.filter { $0.name == "VEVENT" }
         guard let first = components.first else { return [] }
         guard let uid = try first.value("UID"), !uid.isEmpty else { throw .malformed }
         var master: Event?, dates: [Event] = [], reachesFurther = false
@@ -93,7 +98,7 @@ package struct ICalendarReader: Sendable {
             switch try zones.zone(name) {
             case .zone(let zone): return .time(ZonedTime(clock, in: zone), isZoneKnown: true)
             case .described(let component):
-                guard let time = ZonedTime(try ICalendarZones.instant(of: clock, in: component), in: zone) else { throw .malformed }
+                guard let time = ZonedTime(try zones.instant(of: clock, in: component), in: zone) else { throw .malformed }
                 return .time(time, isZoneKnown: false)
             }
         }

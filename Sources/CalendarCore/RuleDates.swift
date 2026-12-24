@@ -5,6 +5,7 @@ struct RuleDates {
     /// Days that may still be looked at. A rule that never matches would otherwise go on for millennia.
     private(set) var budget: Int
 
+    private let work: WorkLimit?
     private var period: Int
     private var waiting: ArraySlice<CivilDate> = []
     private let last: Int
@@ -15,10 +16,12 @@ struct RuleDates {
     /// - Parameters:
     ///   - lower: dates before it may be left out. Ignored if the rule counts, because then they matter.
     ///   - upper: dates after it are left out.
-    init(_ rule: RecurrenceRule, first: CivilDate, from lower: CivilDate, through upper: CivilDate, budget: Int = defaultBudget) {
+    ///   - work: a limit for more than this rule.
+    init(_ rule: RecurrenceRule, first: CivilDate, from lower: CivilDate, through upper: CivilDate, budget: Int = defaultBudget, work: WorkLimit? = nil) {
         self.rule = rule
         self.first = first
         self.budget = budget
+        self.work = work
         last = upper.dayNumber
         period = 0
         if case .count = rule.end { return }
@@ -34,6 +37,7 @@ struct RuleDates {
             period += 1
             budget -= max(1, days.count)
             guard budget >= 0 else { throw .tooMuchWork }
+            try work?.spend(max(1, days.count))
             var found = days.isEmpty ? [] : days.filter(matches)
             if found.isEmpty { continue }
             if !rule.positions.isEmpty {
