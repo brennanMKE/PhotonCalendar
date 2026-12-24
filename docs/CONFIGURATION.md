@@ -19,6 +19,7 @@ to nothing. Its exit status is 0 if the file can be used, also with warnings, 1 
 | `photoncalendar.json` | Yours to write. PhotonCalendar never changes it |
 | `logins` | The login at Google. **Whoever can read it can use your calendar** |
 | `caldav-login` | The password for your CalDAV server. **Whoever can read it can use your calendars** |
+| `certificate.pem`, `private-key.pem` | Yours to put there, only for `https`. **Whoever can read the key can pretend to be PhotonCalendar** |
 | `audit.jsonl` | What agents asked for, and what was decided |
 | `changes` | The [ledger](CHANGE-LEDGER.md) of changes, with the earlier versions of events. Only if agents may change something |
 
@@ -38,7 +39,8 @@ Move the folder only as a whole.
 | Key | Value |
 |---|---|
 | `version` | `1` |
-| `port` | Where programs on this computer reach PhotonCalendar. 0 picks a free one. Other computers can't reach it |
+| `port` | Where programs on this computer reach PhotonCalendar. 0 picks a free one. Other computers can't reach it without `https` |
+| `https` | May be missing. With it, [other computers](#other-computers) can connect |
 | `timeZone` | Such as `"Europe/Berlin"`. Your days begin and end there |
 | `google` | `account`: your address. `appID`: the client ID of your own app at Google |
 | `caldav` | In place of `google`: a [CalDAV server](#a-caldav-server) |
@@ -97,6 +99,28 @@ photoncalendar serve ~/.photoncalendar
 - `sign-out` removes the password from the folder. Take it away at your provider too.
 - Your server sends invitations by itself when an event with guests is saved, so that always needs your approval. If it doesn't do that,
   agents can't invite anybody or answer invitations.
+
+## Other computers
+
+Agents on other computers connect over HTTPS only:
+
+```json
+"https": {"address": "192.0.2.1", "names": ["calendar.example.com"]}
+```
+
+| Key | Value |
+|---|---|
+| `address` | An IP address of this computer. `"0.0.0.0"` is every network that it is in |
+| `names` | The names that agents use for this computer. Requests for other names are refused |
+
+- The certificate for all the names has to be in the folder as `certificate.pem`, with any certificates in between after it, and its key as `private-key.pem`. Both
+  are in PEM form and private like everything else there: `install -m 600 cert.pem ~/.photoncalendar/certificate.pem`
+- Without the certificate, a name and at least one key of an agent that works, `serve` stops before it opens a port.
+- **PhotonCalendar then answers only at this address,** with HTTPS. Agents on this computer use it too.
+- While `serve` runs, it notices new files within a minute. New connections use them. If they can't be used, it says why and keeps the old
+  certificate. It doesn't get certificates by itself.
+- Best use an address that only your own computers can reach, such as one in a VPN. Don't use a reverse proxy.
+- An agent uses `https://calendar.example.com:8090/calendar/mcp`, with your name and `port`.
 
 ## Letting agents change events
 

@@ -48,6 +48,34 @@ private func problems(replacing old: String, with new: String) throws -> [String
         }
     }
 
+    /// Other computers are answered only with a name and a key that works.
+    @Test func otherComputers() throws {
+        func https(_ value: String, in text: String = example) -> ConfigurationCheck { check(text.replacing("\"port\": 8090", with: "\"port\": 8090, \"https\": \(value)")) }
+        #expect(try #require(check(example).configuration).https == nil)
+        let good = #"{"address": "192.0.2.1", "names": ["Calendar.example.com"]}"#
+        let configuration = try #require(https(good).configuration)
+        #expect(configuration.https == .init(address: "192.0.2.1", names: ["calendar.example.com"]))
+        let text = CheckReport(https(good), login: .missing).text
+        #expect(text.contains("Answers over HTTPS at 192.0.2.1, port 8090. Agents have to use \"calendar.example.com\".") && text.contains("Other computers can connect."))
+        #expect(CheckReport(https(good.replacing("192.0.2.1", with: "::")), login: .missing).text.contains("every network that this computer is in"))
+        for (value, message) in [
+            ("{}", "\"address\" is missing"), (#"{"address": "192.0.2.1"}"#, "\"names\" is missing"), (#"{"address": "192.0.2.1", "names": []}"#, "at least one name"),
+            (good.replacing("192.0.2.1", with: "calendar.example.com"), "must be an IP address"), (good.replacing("192.0.2.1", with: "192.0.2.01"), "must be an IP address"),
+            (good.replacing("192.0.2.1", with: "192.0.2.1:443"), "must be an IP address"), (good.replacing("192.0.2.1", with: ""), "must be an IP address"),
+            (good.replacing("Calendar", with: "https://calendar"), "must be a name"), (good.replacing("Calendar.example.com", with: "192.0.2.1"), "must be a name"),
+            (good.replacing("Calendar", with: "*"), "must be a name"), (good.replacing("}", with: #", "privateKey": "x"}"#), "don't belong in this file"),
+        ] {
+            let check = https(value)
+            #expect(check.configuration == nil && check.problems.contains { $0.severity == .error && $0.message.contains(message) }, "\(value) \(check.problems)")
+        }
+        // Without any key that works.
+        let start = try #require(example.firstRange(of: "\"agents\": {"))
+        for agents in ["{}}", #"{"a": {"role": "availability"}}}"#] {
+            let check = https(good, in: example[..<start.lowerBound] + "\"agents\": " + agents)
+            #expect(check.configuration == nil && check.problems.contains { $0.path == "https" && $0.message.contains("a key that works") }, "\(check.problems)")
+        }
+    }
+
     private static let google = "\"google\": {"
 
     /// The example with a CalDAV server in place of Google.

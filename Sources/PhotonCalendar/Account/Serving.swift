@@ -48,7 +48,12 @@ package struct Serving: Sendable {
                 setup: setup, source: source, writer: writer, desk: desk, now: account.now, roles: { roles[$0] }, record: record)
         }
         (self.desk, self.changer) = (desk, changer)
-        calendar = try PhotonCalendar(service: CalendarService(tokens: tokens, reader: reader, changer: changer))
+        var settings = PhotonCalendar.Configuration()
+        if let https = configuration.https {
+            settings.access.allowsRemoteConnections = true
+            settings.access.hostNames = https.names
+        }
+        calendar = try PhotonCalendar(configuration: settings, service: CalendarService(tokens: tokens, reader: reader, changer: changer))
     }
 
     private static func provider(_ account: Account) async throws -> (any CalendarSource, any CalendarWriter) {

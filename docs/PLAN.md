@@ -192,7 +192,10 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
   available (#0036).
 - **The login is in a file** that only PhotonCalendar's user can read. If that user is you, every program you run can read it.
 - **One private folder** holds the configuration, the login, the audit log and later the change ledger, so that limits can't be
-  started anew by moving only a part. It answers on its own computer only, until #0041.
+  started anew by moving only a part. It answers on its own computer only, unless the file has `https`.
+- **Other computers need HTTPS.** There is one place where PhotonCalendar answers: this computer without TLS, or an address with it, never both. The
+  certificate and key are in the private folder under fixed names, so their checks are the same as for the login. The command uses PhotonHTTP's `ACME`
+  only to read them, and doesn't ask for certificates.
 - **One account** for now, at Google or at a CalDAV server. Each agent has one role.
 - **No copy of the calendar is kept.** Each question asks Google again, so the answer is current. #0019, with sync, stays open
   until the owner decides.

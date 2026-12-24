@@ -36,6 +36,14 @@ package struct Configuration: Sendable, Equatable {
         package let revokedKeys: [String]
     }
 
+    /// Where other computers are answered. A certificate for the names is needed too, see ``OwnFolder/httpsFiles()``.
+    package struct HTTPS: Sendable, Equatable {
+        /// An IPv4 or IPv6 address of this computer, in its usual form.
+        package let address: String
+        /// Those that agents use for this computer, in lower case. At least one.
+        package let names: [String]
+    }
+
     package let provider: Provider
     /// Where the owner's days begin and end.
     package let zone: Zone
@@ -44,8 +52,10 @@ package struct Configuration: Sendable, Equatable {
     package let known: KnownPeople
     package let roles: [Role]
     package let agents: [Agent]
-    /// On this computer only. 0 picks a free one.
+    /// On this computer only, unless there is ``https``. 0 picks a free one.
     package let port: UInt16
+    /// If there is one, at least one agent has a key that works.
+    package let https: HTTPS?
 
     /// The owner's address.
     package var account: EmailAddress {
@@ -158,6 +168,26 @@ package struct OwnFolder: Sendable {
         do { bytes = try PrivateFile(folder: path, name: Self.configurationName, limit: 1024 * 1024).read() } catch { throw .configuration(error) }
         guard let bytes else { throw .noConfiguration }
         return Configuration.check(bytes)
+    }
+
+    package static let certificateName = "certificate.pem"
+    package static let privateKeyName = "private-key.pem"
+
+    /// What other computers need. The key is a secret, so never show this.
+    package struct HTTPSFiles: Sendable, Equatable {
+        /// In PEM form, the server's own first.
+        package let certificate: [UInt8]
+        package let privateKey: [UInt8]
+    }
+
+    package func httpsFiles() throws(CommandProblem) -> HTTPSFiles {
+        func read(_ name: String) throws(CommandProblem) -> [UInt8] {
+            let bytes: [UInt8]?
+            do { bytes = try PrivateFile(folder: path, name: name, limit: 256 * 1024).read() } catch { throw CommandProblem("\(name): \(error)") }
+            guard let bytes else { throw CommandProblem("there is no \(name) in the folder") }
+            return bytes
+        }
+        return HTTPSFiles(certificate: try read(Self.certificateName), privateKey: try read(Self.privateKeyName))
     }
 
     /// What `photoncalendar check` prints. It changes nothing and connects to nothing.

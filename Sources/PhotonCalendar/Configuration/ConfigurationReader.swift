@@ -7,6 +7,14 @@ import GoogleCalendar
 import JSON
 import Policy
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+
 /// Turns the bytes of the file into a checked configuration.
 ///
 /// It goes on after a mistake, to report several at once, but then gives no configuration. Every function that returns
@@ -106,7 +114,7 @@ struct ConfigurationReader {
         guard let fields = fields(of: root, [
             Key("version", "; write \(Configuration.version)"), Key("google", nil), Key("caldav", nil), Key("timeZone", "; write \"Europe/Berlin\", for example"),
             Key("calendars"), Key("knownPeople", "; write [] if there are none"), Key("roles"), Key("agents", "; write {} if there are none"),
-            Key("port", "; write 0 for a free one"),
+            Key("port", "; write 0 for a free one"), Key("https", nil),
         ]) else { return nil }
         if let version = fields["version"] { _ = integer(version) }
 
@@ -122,13 +130,17 @@ struct ConfigurationReader {
         refuseEqualNames(calendars, "calendar")
         refuseEqualNames(agents, "agent")
         let port = fields["port"].flatMap { number($0, in: 0...65_535).flatMap(UInt16.init(exactly:)) }
+        let https = fields["https"].flatMap { https($0) }
+        if let node = fields["https"], !agents.values.contains(where: { !$0.keys.isEmpty }) {
+            error("other computers can reach it, so at least one agent needs a key that works", at: node)
+        }
 
         guard !hasErrors, let provider, let zone, let known, let port else { return nil }
         warnAboutUnused(calendars, "no role names this calendar")
         warnAboutUnused(roles, "no agent has this role")
         return Configuration(
             provider: provider, zone: zone, calendars: calendars.values, known: KnownPeople(Set(known)), roles: roles.values,
-            agents: agents.values, port: port)
+            agents: agents.values, port: port, https: https)
     }
 
     private mutating func report(_ failure: JSONReader.Failure) {
@@ -190,6 +202,54 @@ struct ConfigurationReader {
         let account = fields["account"].flatMap { address($0) }, appID = fields["appID"].flatMap { plainText($0, limit: 256) }
         guard let account, let appID else { return nil }
         return .init(account: account, appID: appID)
+    }
+
+    private mutating func https(_ node: Node) -> Configuration.HTTPS? {
+        guard let fields = fields(of: node, [
+            Key("address", "; it is the address of this computer that others can reach"), Key("names", "; list the names that agents use for this computer"),
+        ]) else { return nil }
+        var address: String?
+        if let node = fields["address"], let text = text(node) {
+            address = Self.ownAddress(text)
+            if address == nil { error("must be an IP address of this computer, such as 192.0.2.1, without a port", at: node) }
+        }
+        let names = fields["names"].flatMap { node in
+            list(node, "names, such as calendar.example.com", key: { Array($0.utf8) }) { reader, node -> String? in
+                guard let text = reader.text(node) else { return nil }
+                if Self.isServerName(text) { return text.lowercased() }
+                reader.error("must be a name such as calendar.example.com, without https://, a port or an address", at: node)
+                return nil
+            }
+        }
+        if let node = fields["names"], names?.isEmpty == true { error("must have at least one name", at: node) }
+        guard let address, let names else { return nil }
+        return .init(address: address, names: names)
+    }
+
+    /// The address in its usual form, or `nil` if it isn't one.
+    private static func ownAddress(_ text: String) -> String? {
+        guard !text.utf8.contains(0) else { return nil }
+        for family in [AF_INET, AF_INET6] {
+            var bytes = [UInt8](repeating: 0, count: 16), usual = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            guard inet_pton(family, text, &bytes) == 1, inet_ntop(family, bytes, &usual, socklen_t(usual.count)) != nil else { continue }
+            let address = String(decoding: usual.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            // Some software reads a number with a leading zero as octal, so it would be another address.
+            return family == AF_INET6 || address == text ? address : nil
+        }
+        return nil
+    }
+
+    private static func isServerName(_ name: String) -> Bool {
+        let parts = name.utf8.split(separator: 0x2E, omittingEmptySubsequences: false)
+        guard name.utf8.count <= 253, let last = parts.last, !last.allSatisfy({ (0x30...0x39).contains($0) }) else { return false }
+        return parts.allSatisfy { part in
+            (1...63).contains(part.count) && part.first != 0x2D && part.last != 0x2D && part.allSatisfy { byte in
+                switch byte {
+                case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D: true
+                default: false
+                }
+            }
+        }
     }
 
     private mutating func zone(_ node: Node) -> Zone? {

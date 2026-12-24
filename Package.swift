@@ -62,6 +62,8 @@ let package = Package(
         .executableTarget(name: "PhotonCalendarCommand", dependencies: [
             "PhotonCalendar", "CalendarCore", "Policy", "AgentInterface", "CalendarTestSupport",
             photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("NetworkTransport"),
+            // Reads certificates and keys. No certificate is asked for.
+            photon("ACME"),
         ], swiftSettings: swiftSettings),
         library("CalendarTestSupport", ["CalendarCore", "JSON", photon("HTTPCore")]),
 
@@ -85,7 +87,7 @@ let package = Package(
         tests("PhotonCalendar", ["CalendarTestSupport", "CalDAV", "Changes", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("PhotonCalendarCommand", [
             "PhotonCalendar", "GoogleCalendar", "CalDAV", "ProviderHTTP", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", "Changes", "Policy", photon("HTTPCore"), photon("HTTP1"),
-            photon("HTTPServer"), photon("HTTPClient"), photon("NetworkTransport"),
+            photon("HTTPServer"), photon("HTTPClient"), photon("NetworkTransport"), photon("ACME"),
         ]),
         tests("CalendarTestSupport"),
     ],

@@ -73,8 +73,15 @@ package struct CheckReport: Sendable, Equatable {
             case .password: line("  You are signed in.")
             case .stored: warn("You are signed in, but the login may do less than the roles need. Sign in again.")
             }
-            line("  Programs on this computer reach PhotonCalendar at port \(configuration.port == 0 ? "of its own choice" : "\(configuration.port)"). "
-                + "Other computers can't.")
+            let port = configuration.port == 0 ? "a port of its own choice" : "port \(configuration.port)"
+            if let https = configuration.https {
+                line("  Answers over HTTPS at \(https.address), \(port). Agents have to use \(https.names.map(quoted).joined(separator: " or ")).")
+                line(["0.0.0.0", "::"].contains(https.address)
+                    ? "  This means every network that this computer is in, so all computers there can try to connect." : "  Other computers can connect.")
+                line("  This check doesn't open \(OwnFolder.certificateName) and \(OwnFolder.privateKeyName), which it needs in the folder.")
+            } else {
+                line("  Programs on this computer reach PhotonCalendar at \(port). Other computers can't.")
+            }
             line()
 
             line("Calendars, by the names that agents see")

@@ -97,10 +97,12 @@ struct PhotonCalendarCommand {
         case .serve(let folder):
             await orExit {
                 let account = try await Account(folder: folder, now: now)
+                let https = try await HTTPS(account.folder, account.configuration)
                 let serving = try await Serving(account) { complain($0) }
                 try await serving.whileRecording {
-                    try await serve(serving.calendar, on: listener(account.configuration.port)) { addresses in
-                        for address in addresses { print("listening on \(address), for MCP at /calendar/mcp") }
+                    try await serve(serving.calendar, on: https?.listener() ?? listener(account.configuration.port), https: https) { addresses in
+                        for address in addresses { print("listening on \(address)\(https == nil ? "" : " with HTTPS"), for MCP at /calendar/mcp") }
+                        if let https { print("The certificate is valid until \(https.end).") }
                     }
                 }
                 await account.close()
@@ -198,8 +200,10 @@ struct PhotonCalendarCommand {
     }
 
     /// Answers until SIGINT or SIGTERM.
-    /// - Parameter started: gets the addresses.
-    static func serve(_ calendar: PhotonCalendar, on listener: ServerListener, started: @escaping @Sendable ([TransportAddress]) -> Void) async throws {
+    /// - Parameters:
+    ///   - https: made the listener. Its new certificates are used.
+    ///   - started: gets the addresses.
+    static func serve(_ calendar: PhotonCalendar, on listener: ServerListener, https: HTTPS? = nil, started: @escaping @Sendable ([TransportAddress]) -> Void) async throws {
         let server = Server(listeners: [listener], protocols: [HTTP1()]) {
             calendar
             NotFoundHandler()
@@ -208,7 +212,11 @@ struct PhotonCalendarCommand {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 defer { signals.stop() }
-                try await server.run()
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    if let https { group.addTask { await https.watch(clock: ContinuousClock()) { complain($0) } } }
+                    defer { group.cancelAll() }
+                    try await server.run()
+                }
             }
             group.addTask { if await signals.wait() != nil { server.requestShutdown() } }
             group.addTask {
