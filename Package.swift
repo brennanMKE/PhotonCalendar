@@ -44,7 +44,7 @@ let package = Package(
     targets: [
         library("CalendarCore"),
         library("Policy", ["CalendarCore"]),
-        library("AuditLog", ["CalendarCore"]),
+        library("AuditLog", ["CalendarCore", photon("HTTPCore")]),
         library("Changes", ["CalendarCore", "Policy", "AuditLog"]),
         // Imports Changes, never the reverse: Changes alone can create an approved change.
         library("GoogleCalendar", ["CalendarCore", "Changes"]),

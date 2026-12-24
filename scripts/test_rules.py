@@ -91,6 +91,10 @@ class SourceRules(unittest.TestCase):
                      "import Security", "SecItemAdd(q, nil)", "let p: UnsafeRawPointer", "x.withUnsafeBytes { _ in }"):
             self.assertEqual(len(source_problems({"Changes/A.swift": line})), 1, line)
 
+    def test_unsafe_pointers_only_for_system_calls(self):
+        self.assertEqual(source_problems({"AuditLog/FileCalls.swift": "let p: UnsafeRawPointer"}), [])
+        self.assertEqual(len(source_problems({"AuditLog/AuditFile.swift": "let p: UnsafeRawPointer"})), 1)
+
     def test_comments_are_ignored(self):
         self.assertEqual(source_problems({"Changes/A.swift": "/// Never use DispatchQueue.\n"}), [])
 

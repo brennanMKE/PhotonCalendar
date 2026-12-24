@@ -28,8 +28,10 @@ FORBIDDEN_CODE = {
     r"\bThread\s*[.({]|\bpthread_create\b": "threads are not allowed; use tasks",
     r"\bTask\.detached\b": "detached tasks are not allowed; use structured tasks",
     r"\bimport\s+Security\b|\bSecItem\w+": "the Keychain can raise a system prompt",
-    r"\bUnsafe\w*Pointer\b|\bwithUnsafe\w+|\bunsafeBitCast\b": "unsafe pointers are not allowed",
 }
+UNSAFE_CODE = r"\bUnsafe\w*Pointer\b|\bwithUnsafe\w+|\bunsafeBitCast\b"
+# The only file with unsafe pointers: some calls of the system need them.
+UNSAFE_FILE = "AuditLog/FileCalls.swift"
 
 IMPORT = re.compile(
     r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?"
@@ -107,6 +109,8 @@ def source_problems(files):
         for pattern, reason in FORBIDDEN_CODE.items():
             if re.search(pattern, code):
                 problems.append(f"{path}: {reason}")
+        if path != UNSAFE_FILE and re.search(UNSAFE_CODE, code):
+            problems.append(f"{path}: unsafe pointers are not allowed")
     return problems
 
 
