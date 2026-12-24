@@ -1,4 +1,5 @@
 import AgentInterface
+import JSON
 import CalendarCore
 import Policy
 
@@ -115,7 +116,7 @@ enum CalendarTool: String, CaseIterable {
 
     private static func minutes(_ arguments: Arguments, _ name: StaticString) throws(ArgumentProblem) -> Int? {
         guard let text = try arguments.text(name) else { return nil }
-        guard let minutes = TimeText.minutes(text) else { throw ArgumentProblem(text: "\"\(name)\" must be a time such as 09:00.") }
+        guard let minutes = InternetTime.minutes(text) else { throw ArgumentProblem(text: "\"\(name)\" must be a time such as 09:00.") }
         return minutes
     }
 

@@ -1,6 +1,7 @@
 // Follows PhotonMail's Sources/PhotonMail/HTTP/Responses.swift at 6f7f440.
 
 import AgentInterface
+import JSON
 import HTTPCore
 
 extension HTTPResponse {

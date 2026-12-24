@@ -1,6 +1,7 @@
 // `Arguments` follows PhotonMail's Sources/PhotonMail/HTTP/ReadingForm.swift at 6f7f440.
 
 import AgentInterface
+import JSON
 
 /// What is wrong with the arguments of a tool, for the model that wrote them.
 struct ArgumentProblem: Error, Equatable { let text: String }

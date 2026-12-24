@@ -14,7 +14,7 @@ GOOD = {
     "dependencies": [{"sourceControl": [{"identity": "photonhttp"}]}],
     "products": [{"name": "PhotonCalendar", "targets": ["PhotonCalendar"]}],
     "targets": [
-        target("CalendarCore"), target("Policy", "CalendarCore"), target("AuditLog", "CalendarCore"),
+        target("CalendarCore"), target("JSON"), target("Policy", "CalendarCore"), target("AuditLog", "CalendarCore"),
         target("Changes", "Policy", "AuditLog"), target("GoogleCalendar", "Changes"),
         target("AgentInterface", "Policy"), target("PhotonCalendar", "GoogleCalendar", "AgentInterface"),
         target("PhotonCalendarCommand", "PhotonCalendar", "CalendarTestSupport", kind="executable"),

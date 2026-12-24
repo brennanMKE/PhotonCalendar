@@ -48,6 +48,7 @@ owner ── approve / reject / undo ─────────────┘
 | Target | Job |
 |---|---|
 | `CalendarCore` | Events, times, time zones, repeats, people. Value types with no I/O |
+| `JSON` | Reads and writes JSON strictly, for agents, providers and files. Uses only `HTTPCore` |
 | `Policy` | Roles and decisions: pure functions with no I/O |
 | `AuditLog` | One record for each request and decision |
 | `Changes` | Approvals, limits, undo. The only maker of an approved change |
@@ -58,7 +59,7 @@ owner ── approve / reject / undo ─────────────┘
 | `CalendarTestSupport` | An invented calendar and a scripted provider, for tests and trials |
 
 `AgentInterface` never depends on `Changes` or a provider. `Policy` depends only on `CalendarCore`. A provider
-imports `Changes`, never the reverse. `AuditLog`, `Changes` and `AgentInterface` use PhotonHTTP's `HTTPCore` for its
+imports `Changes`, never the reverse. `JSON`, `AuditLog`, `GoogleCalendar` and `AgentInterface` use PhotonHTTP's `HTTPCore` for its
 queues, buffers and blocking calls. Only tests and
 the command's trial mode use `CalendarTestSupport`.
 

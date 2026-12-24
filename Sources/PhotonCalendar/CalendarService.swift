@@ -1,6 +1,7 @@
 // The MCP part follows PhotonMail's Sources/PhotonMail/HTTP/MailService.swift at 6f7f440.
 
 package import AgentInterface
+import JSON
 import CalendarCore
 import HTTPCore
 

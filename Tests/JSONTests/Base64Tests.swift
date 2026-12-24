@@ -1,4 +1,4 @@
-import AgentInterface
+import JSON
 import Foundation
 import Testing
 

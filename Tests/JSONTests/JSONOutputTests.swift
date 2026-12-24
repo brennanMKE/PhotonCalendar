@@ -3,7 +3,7 @@
 import Foundation
 import HTTPCore
 import Testing
-@testable import AgentInterface
+@testable import JSON
 
 private func text(_ value: JSONOutput) -> String {
     let bytes = value.bytes

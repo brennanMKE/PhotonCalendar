@@ -43,16 +43,17 @@ let package = Package(
     ],
     targets: [
         library("CalendarCore"),
+        library("JSON", [photon("HTTPCore")]),
         library("Policy", ["CalendarCore"]),
         library("AuditLog", ["CalendarCore", photon("HTTPCore")]),
         library("Changes", ["CalendarCore", "Policy", "AuditLog"]),
         // Imports Changes, never the reverse: Changes alone can create an approved change.
-        library("GoogleCalendar", ["CalendarCore", "Changes"]),
+        library("GoogleCalendar", ["CalendarCore", "Changes", "JSON", photon("HTTPCore")]),
         // No Changes and no provider here, so agent code can't reach approvals or a calendar.
-        library("AgentInterface", ["CalendarCore", "Policy", photon("HTTPCore")]),
+        library("AgentInterface", ["CalendarCore", "Policy", "JSON", photon("HTTPCore")]),
         // The only target that connects the parts.
         library("PhotonCalendar", [
-            "CalendarCore", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface", photon("HTTPCore"),
+            "CalendarCore", "JSON", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface", photon("HTTPCore"),
         ]),
         // Not named "photoncalendar": it would collide with PhotonCalendar on a case-insensitive disk.
         .executableTarget(name: "PhotonCalendarCommand", dependencies: [
@@ -62,10 +63,11 @@ let package = Package(
         library("CalendarTestSupport", ["CalendarCore"]),
 
         tests("CalendarCore", fixtures: true),
+        tests("JSON", [photon("HTTPCore")]),
         tests("Policy"),
         tests("AuditLog"),
         tests("Changes"),
-        tests("GoogleCalendar"),
+        tests("GoogleCalendar", ["CalendarTestSupport", photon("HTTPCore")]),
         tests("AgentInterface"),
         tests("PhotonCalendar", ["CalendarTestSupport", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("CalendarTestSupport"),

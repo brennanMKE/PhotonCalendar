@@ -3,7 +3,7 @@
 import Foundation
 import HTTPCore
 import Testing
-@testable import AgentInterface
+@testable import JSON
 
 private func read(
     _ bytes: [UInt8], limits: JSONReader.Limits = .init()

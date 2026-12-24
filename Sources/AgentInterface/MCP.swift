@@ -2,6 +2,7 @@
 
 package import HTTPCore
 import CalendarCore
+package import JSON
 
 /// The versions of the Model Context Protocol that PhotonCalendar speaks. See docs/API.md.
 package enum MCPVersion: String, Sendable, CaseIterable {
@@ -298,21 +299,5 @@ extension MCPMessage {
         let (start, end) = ("=?base64?", "?=")
         guard value.hasPrefix(start), value.hasSuffix(end), value.utf8.count >= start.utf8.count + end.utf8.count else { return Array(value.utf8) }
         return Base64.decode(value.dropFirst(start.count).dropLast(end.count).utf8)
-    }
-}
-
-extension JSONValue {
-    /// The member of an object, or `nil` if there is none or this isn't an object.
-    package func member(_ key: StaticString) -> JSONValue? {
-        guard case .object(let members) = content else { return nil }
-        return members.first { $0.key.elementsEqual(key.description.utf8) }?.value
-    }
-
-    package subscript(key: StaticString) -> Content? { member(key)?.content }
-
-    /// An object without one of its members.
-    package func removing(_ key: StaticString) -> JSONValue {
-        guard case .object(let members) = content else { return self }
-        return JSONValue(content: .object(members.filter { !$0.key.elementsEqual(key.description.utf8) }), offset: offset)
     }
 }

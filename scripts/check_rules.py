@@ -4,8 +4,9 @@ import re
 
 # Targets that must not reach these others, even through a third target (docs/PLAN.md section 3).
 UNREACHABLE = {
-    "CalendarCore": {"Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
-    "Policy": {"AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
+    "CalendarCore": {"JSON", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
+    "JSON": {"CalendarCore", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
+    "Policy": {"JSON", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface"},
     "AuditLog": {"Changes", "GoogleCalendar", "AgentInterface"},
     "Changes": {"GoogleCalendar", "AgentInterface"},
     "GoogleCalendar": {"AgentInterface"},
