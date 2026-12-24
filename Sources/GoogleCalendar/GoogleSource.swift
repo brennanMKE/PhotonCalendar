@@ -64,9 +64,11 @@ package final class GoogleSource: CalendarSource {
     }
 
     package func events(in calendar: CalendarID, overlapping range: TimeSpan) async throws(SourceError) -> EventList {
-        guard let start = InternetTime.text(range.start, in: .utc), let end = InternetTime.text(range.end, in: .utc) else { throw .refused }
+        guard let start = InternetTime.text(range.start, in: .utc), let end = InternetTime.text(range.end, in: .utc),
+              let place = ProviderRequest.segment(calendar.value)
+        else { throw .refused }
         let reader = try await reader(for: calendar)
-        let target = "/calendar/v3/calendars/\(ProviderRequest.encoded(calendar.value))/events?singleEvents=true&showDeleted=false&orderBy=startTime"
+        let target = "/calendar/v3/calendars/\(place)/events?singleEvents=true&showDeleted=false&orderBy=startTime"
             + "&maxResults=\(Limit.pageSize)&timeMin=\(ProviderRequest.encoded(start))&timeMax=\(ProviderRequest.encoded(end))"
         let (events, isCut) = try await pages(target) { value throws(SourceError) in try reader.event(value) }
         return EventList(events, isCut: isCut)
@@ -75,8 +77,11 @@ package final class GoogleSource: CalendarSource {
     /// A series itself is taken as not found. Agents get the ids of its dates, and what the series says about one of
     /// them could be out of date.
     package func event(_ id: EventID, in calendar: CalendarID) async throws(SourceError) -> EventList {
+        guard let place = ProviderRequest.segment(calendar.value) else { throw .refused }
+        // Google has no such event, so nothing needs to be asked.
+        guard let name = ProviderRequest.segment(id.value) else { return EventList([]) }
         let reader = try await reader(for: calendar)
-        let target = "/calendar/v3/calendars/\(ProviderRequest.encoded(calendar.value))/events/\(ProviderRequest.encoded(id.value))"
+        let target = "/calendar/v3/calendars/\(place)/events/\(name)"
         guard let value = try await ask(.get, target, orNilIfMissing: true), let event = try reader.event(value) else { return EventList([]) }
         // Google could understand an id as another than the one given.
         guard event.id == id else { throw .unreadable }

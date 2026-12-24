@@ -187,6 +187,8 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **One private folder** holds the configuration, the login, the audit log and later the change ledger, so that limits can't be
   started anew by moving only a part. It answers on its own computer only, until #0041.
 - **One Google account** for now. Each agent has one role.
+- **No copy of the calendar is kept.** Each question asks Google again, so the answer is current. #0019, with sync, stays open
+  until the owner decides.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open

@@ -103,6 +103,10 @@ struct GoogleSetup {
             #expect(try await source.event(EventID("none")!, in: main) == EventList([]))
             google.fail(.text(#"{"id":"x","etag":"1","recurrence":["RRULE:FREQ=DAILY"],"start":{"date":"2027-06-02"},"end":{"date":"2027-06-03"}}"#))
             #expect(try await source.event(EventID("x")!, in: main) == EventList([]))
+            // They would stand for the calendar itself.
+            google.forgetSeen()
+            for id in [".", ".."] { #expect(try await source.event(EventID(id)!, in: main) == EventList([])) }
+            #expect(google.seen.isEmpty)
             // Another event than the one asked for.
             google.fail(.text(item("y", 1, 2).json))
             await #expect(throws: SourceError.unreadable) { try await source.event(EventID("x")!, in: main) }

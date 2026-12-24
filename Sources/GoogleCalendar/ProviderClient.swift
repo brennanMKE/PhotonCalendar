@@ -48,6 +48,10 @@ struct ProviderRequest: Sendable, Equatable {
         }
         return String(decoding: bytes, as: UTF8.self)
     }
+
+    /// An id as one part of a path. Nil for `.` and `..`, which are steps in a path even when they are encoded: an event
+    /// with such an id would stand for its whole calendar.
+    static func segment(_ id: String) -> String? { id.isEmpty || id == "." || id == ".." ? nil : encoded(id) }
 }
 
 struct ProviderAnswer: Sendable {

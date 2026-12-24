@@ -7,6 +7,7 @@ import HTTP1
 import HTTPClient
 import HTTPCore
 import HTTPServer
+import JSON
 import NetworkTransport
 import Synchronization
 import Testing
@@ -201,6 +202,88 @@ private func request(_ method: HTTPMethod, port: UInt16, _ target: String, heade
             }
             let log = try String(contentsOfFile: folder.path + "/audit.jsonl", encoding: .utf8)
             #expect(log.split(separator: "\n").count == 1 && log.contains("helper") && !log.contains("Lunch"))
+        }
+    }
+
+    /// The proof that ends milestone M2: whatever an agent sends, only requests that read arrive at Google.
+    @Test func nothingButReading() async throws {
+        // A role with everything, also what it can't do yet.
+        let everything = try #require(Configuration.check(Array(text.replacing(
+            #"["availability", "read"]"#, with: #"["availability", "read", "propose", "edit", "invite", "respond"]"#).utf8)).configuration)
+        func quoted(_ text: String) -> String { JSONOutput.string(text).bytes.withReadableSpan { span in String(decoding: span.indices.map { span[$0] }, as: UTF8.self) } }
+        let texts = [
+            "lunch", "personal", "primary", ".", "..", "../lunch", "lunch/move?destination=x", "lunch?sendUpdates=all", "%2e%2e", "lunch%2Fmove", "quickAdd", "import",
+            "watch", "x\r\nDELETE /calendar/v3/calendars/a HTTP/1.1", "x&sendUpdates=all", "#", "\u{202E}", "2027-06-02", "2027-06-02T09:00", "2027-06-09", "09:00", "24:00", "",
+            String(repeating: "x", count: 2000),
+        ].map(quoted)
+        let others = ["30", "0", "-1", "true", "null", "[]", "{}", #"["personal"]"#, #"["personal","personal"]"#, #"["..","primary"]"#]
+        let usual: [CalendarTool: [String: String]] = [
+            .listCalendars: [:], .findFreeTime: ["minutes": "30"], .listEvents: [:], .getEvent: ["calendar": #""personal""#, "event": #""lunch""#],
+        ]
+        var calls: [(tool: String, arguments: [String: String])] = []
+        for tool in CalendarTool.allCases {
+            let base = try #require(usual[tool])
+            calls.append((tool.rawValue, base))
+            // Each field with each value, and two that aren't there.
+            for field in tool.fields.map({ "\($0.name)" }) + ["method", "sendUpdates"] {
+                for value in texts + others { calls.append((tool.rawValue, base.merging([field: value]) { $1 })) }
+            }
+        }
+        for name in ["add_event", "remove_event", "propose_event", "events.delete", ".."] { calls.append((name, ["event": #""lunch""#])) }
+
+        try await run { folder, client in
+            let account = Account(folder: folder, configuration: everything, client: client, now: { now })
+            try await signIn(account) { [google] page, port in
+                let scopes = try #require(page.split(separator: "&scope=").last?.prefix { $0 != "&" })
+                #expect(scopes.split(separator: "%20").allSatisfy { $0.hasSuffix(".readonly") || $0.hasSuffix("calendar.freebusy") }, "\(scopes)")
+                _ = try await request(.get, port: port, "/signed-in?" + (try #require(google.allow(page: page))))
+            }
+            google.forgetSeen()
+            let serving = try await Serving(account) { _ in }
+            let server = Server(listeners: [try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: 0))], protocols: [HTTP1()]) {
+                serving.calendar
+                NotFoundHandler()
+            }
+            var results = 0
+            try await serving.whileRecording {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    group.addTask { try await server.run() }
+                    defer { group.cancelAll() }
+                    let port = try #require(try await server.waitUntilRunning().first).port
+                    for (tool, arguments) in calls {
+                        let body = arguments.map { "\(quoted($0.key)):\($0.value)" }.joined(separator: ",")
+                        let answer = try await request(.post, port: port, "/calendar/mcp", headers: [
+                            ("Authorization", "Bearer \(agentKey.reveal())"), ("Content-Type", "application/json"),
+                            ("Accept", "application/json, text/event-stream"), ("MCP-Protocol-Version", "2025-11-25"),
+                        ], body: #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":\#(quoted(tool)),"arguments":{\#(body)}}}"#)
+                        #expect(answer.0 == 200 || answer.0 == 400)
+                        if answer.1.contains(#""isError":false"#) { results += 1 }
+                    }
+                    server.requestShutdown()
+                    try await group.waitForAll()
+                }
+            }
+            // It isn't a proof if nearly everything was refused before.
+            let paths = Set(google.calendarRequests.map { $0.path.split(separator: "/").dropFirst(2).first ?? "" })
+            #expect(results > 20 && paths == ["users", "calendars", "freeBusy"], "\(results) \(paths)")
+            // The worst ids did arrive, each as one part of the path.
+            let events = Set(google.calendarRequests.filter { $0.path.contains("/events/") }.map { $0.path.split(separator: "/").last ?? "" })
+            #expect(events.isSuperset(of: [
+                "lunch", "..%2Flunch", "lunch%2Fmove%3Fdestination%3Dx", "lunch%3FsendUpdates%3Dall", "%252e%252e", "lunch%252Fmove", "quickAdd", "import",
+                "x%26sendUpdates%3Dall", "%23",
+            ]), "\(events)")
+            let known: Set = ["maxResults", "minAccessRole", "singleEvents", "showDeleted", "orderBy", "timeMin", "timeMax", "pageToken"]
+            for seen in google.seen {
+                if seen.host == "oauth2.googleapis.com" {
+                    #expect(seen.path == "/token" && seen.body.contains("grant_type=refresh_token"))
+                    continue
+                }
+                let parts = seen.path.split(separator: "/", omittingEmptySubsequences: false).dropFirst(3)
+                #expect(seen.isReading, "\(seen)")
+                #expect(["users/me/calendarList", "freeBusy"].contains(parts.joined(separator: "/")) || (parts.starts(with: ["calendars", "alex%40example.com", "events"])
+                    && parts.count <= 4 && ![".", "..", ""].contains(parts.dropFirst(3).first ?? "x")), "\(seen)")
+                #expect(seen.query.split(separator: "&").allSatisfy { known.contains(String($0.prefix { $0 != "=" })) }, "\(seen)")
+            }
         }
     }
 
