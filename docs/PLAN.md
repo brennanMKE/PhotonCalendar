@@ -189,6 +189,10 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **One Google account** for now. Each agent has one role.
 - **No copy of the calendar is kept.** Each question asks Google again, so the answer is current. #0019, with sync, stays open
   until the owner decides.
+- **Changes wait in memory.** A restart drops them, and none is made then. An approval is waited for up to 24 hours and is good for
+  15 minutes.
+- **Whoever changes or removes many dates touches all of them.** They must be in the role's days, and if one date has guests of its
+  own, the owner has to approve.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open

@@ -66,7 +66,7 @@ let package = Package(
         tests("JSON", [photon("HTTPCore")]),
         tests("Policy"),
         tests("AuditLog"),
-        tests("Changes", ["AuditLog", "CalendarCore"]),
+        tests("Changes", ["AuditLog", "CalendarCore", "Policy"]),
         tests("GoogleCalendar", [
             "AuditLog", "CalendarTestSupport", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPClient"), photon("HTTPTestSupport"),
             photon("NetworkTransport"),

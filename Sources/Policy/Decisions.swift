@@ -33,8 +33,9 @@ package struct KnownPeople: Sendable, Equatable {
 /// What an agent wants to change. Existing events are looked up in the calendar, and are `nil` if not found.
 package enum ChangeRequest: Sendable, Equatable {
     case add(EventContent)
-    case change(EventDate?, to: EventContent)
-    case remove(EventDate?)
+    /// - Parameter dates: all dates that the change is for, as they are now, if it is for more than one.
+    case change(EventDate?, to: EventContent, dates: EventContent? = nil)
+    case remove(EventDate?, dates: EventContent? = nil)
     case answer(EventDate?)
 }
 
@@ -83,10 +84,11 @@ extension Role {
             } else if !actions.contains(.invite) {
                 try require(.edit)
             }
-            let (old, new): (EventDate??, EventContent?) = switch request {
-            case .add(let content): (nil, content)
-            case .change(let event, let content): (event, content)
-            case .remove(let event), .answer(let event): (event, nil)
+            let (old, new, dates): (EventDate??, EventContent?, EventContent?) = switch request {
+            case .add(let content): (nil, content, nil)
+            case .change(let event, let content, let dates): (event, content, dates)
+            case .remove(let event, let dates): (event, nil, dates)
+            case .answer(let event): (event, nil, nil)
             }
             if old != nil { try require(.read) }
             guard allows(calendar.name) else { throw .calendarNotAllowed }
@@ -121,6 +123,10 @@ extension Role {
             if let new {
                 guard new.guests.count <= guestsPerEvent else { throw .tooManyGuests(limit: guestsPerEvent) }
                 guard isInWindow(new, allDates: !needsApproval, now: now) else { throw .timeOutsideWindow }
+            }
+            // Dates that the role can't see must not go away either.
+            if let dates {
+                guard isInWindow(dates, allDates: !needsApproval, now: now) else { throw .timeOutsideWindow }
             }
             return .allowed(needsApproval: needsApproval)
         } catch {

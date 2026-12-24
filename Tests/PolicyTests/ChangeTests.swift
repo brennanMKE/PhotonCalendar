@@ -94,6 +94,19 @@ import Testing
         }
     }
 
+    /// Whoever changes or removes more than one date touches all of them.
+    @Test func manyDatesOfAnEvent() throws {
+        let editor = try role([.read, .edit]), proposer = try role([.read, .propose])
+        for (dates, isAllowed, isProposable) in try [
+            (content(repeats: "FREQ=DAILY;COUNT=20"), true, true), (content(repeats: "FREQ=DAILY"), false, true), (content(in: -40, repeats: "FREQ=DAILY;COUNT=42"), false, false),
+        ] {
+            for request in try [ChangeRequest.remove(event(), dates: dates), .change(event(), to: content(), dates: dates)] {
+                #expect(try decide(request, editor) == (isAllowed ? .allowed(needsApproval: false) : .refused(.timeOutsideWindow)))
+                #expect(try decide(request, proposer, asProposal: true) == (isProposable ? .allowed(needsApproval: true) : .refused(.timeOutsideWindow)))
+            }
+        }
+    }
+
     @Test func eventsThatWereNotReadCompletely() throws {
         let editor = try role([.read, .edit]), long = try event(title: String(repeating: "x", count: 5000)), odd = try event(repetition: .unreadable(.unsupported))
         for found in [long, odd] {

@@ -1,4 +1,5 @@
 package import CalendarCore
+package import Policy
 
 /// What an agent wants to be different. What is `nil` stays as it is.
 package struct EventEdits: Sendable, Equatable {
@@ -25,9 +26,13 @@ package struct ChangedEvent: Sendable, Equatable {
     package let date: EventDate
     /// The series that the date belongs to. Needed for a change of more than one date.
     package let series: Event?
+    /// All dates of the series that were changed or cancelled by themselves. Needed for a change of more than one date,
+    /// because they may have guests of their own. Nil if they aren't known.
+    package let changedDates: [Event]?
 
-    package init(date: EventDate, series: Event? = nil) {
+    package init(date: EventDate, series: Event? = nil, changedDates: [Event]? = nil) {
         self.date = date
+        self.changedDates = changedDates
         if case .series = date.event.repetition { self.series = series ?? date.event } else { self.series = series }
     }
 
@@ -81,6 +86,10 @@ package struct PlannedChange: Sendable, Equatable {
     /// Something the owner should know that the new event doesn't show.
     package let sideEffects: Set<SideEffect>
     package let hash: SIMD8<UInt32>
+    /// What the role has to allow, each of them. Never empty for a change that an agent asked for.
+    let requests: [ChangeRequest]
+    /// Guests of dates that were changed by themselves. They may hear of it too.
+    private let otherPeople: Set<EmailAddress>
 
     package enum SideEffect: Sendable, Hashable, CaseIterable {
         /// Dates that were changed one by one may get lost or stay as they are.
@@ -89,20 +98,27 @@ package struct PlannedChange: Sendable, Equatable {
         case losesMeetingLink, losesAttachments
     }
 
-    private init(calendar: CalendarID, scope: ChangeScope?, steps: [Step], sideEffects: Set<SideEffect> = []) {
+    private init(
+        calendar: CalendarID, scope: ChangeScope?, steps: [Step], sideEffects: Set<SideEffect> = [], requests: [ChangeRequest],
+        otherPeople: Set<EmailAddress> = []
+    ) {
         self.calendar = calendar
         self.scope = scope
         self.steps = steps
         self.sideEffects = sideEffects
+        self.requests = requests
+        self.otherPeople = otherPeople
         hash = ChangeHash.of(calendar, scope, steps)
     }
 
-    /// Any steps, for tests of what keeps them.
-    init(testing calendar: CalendarID, _ scope: ChangeScope?, _ steps: [Step]) { self.init(calendar: calendar, scope: scope, steps: steps) }
+    /// Any steps, for tests of what keeps them. No role allows it.
+    init(testing calendar: CalendarID, _ scope: ChangeScope?, _ steps: [Step]) {
+        self.init(calendar: calendar, scope: scope, steps: steps, requests: [])
+    }
 
     /// Everybody but the owner who may hear of it: guests before and after.
     package var people: Set<EmailAddress> {
-        steps.reduce(into: []) { people, step in
+        steps.reduce(into: otherPeople) { people, step in
             switch step {
             case .add(_, let new): people.formUnion(new.guests.map(\.address))
             case .replace(_, let old, let new): people.formUnion((old.guests + new.guests).map(\.address))
@@ -113,7 +129,7 @@ package struct PlannedChange: Sendable, Equatable {
 
     /// - Parameter id: for the new event, and never used before.
     package static func adding(_ content: EventContent, as id: EventID, to calendar: CalendarID) -> PlannedChange {
-        PlannedChange(calendar: calendar, scope: nil, steps: [.add(id, content)])
+        PlannedChange(calendar: calendar, scope: nil, steps: [.add(id, content)], requests: [.add(content)])
     }
 
     /// - Parameter id: for the later dates, if they become an event of their own.
@@ -127,14 +143,16 @@ package struct PlannedChange: Sendable, Equatable {
             guard edits.repeating == nil || !event.repeats else { throw .repeatsOfOneDate }
             let new = try applied(edits, to: old, time: edits.time ?? date.time, repeats: nil)
             guard new != old else { throw .nothingChanges }
-            return PlannedChange(calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: new)])
+            return PlannedChange(calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: new)], requests: [.change(date, to: new)])
         }
         let (master, series, old) = try whole(event)
         let target = Target(event: master.id, version: master.version, date: nil)
         guard scope == .thisAndLater, let (before, after) = try split(series, at: date.key) else {
             let new = try applied(edits, to: old, series: series, seen: date.time)
             guard new != old else { throw .nothingChanges }
-            return PlannedChange(calendar: calendar, scope: .all, steps: [.replace(target, old: old, new: new)], sideEffects: [.datesChangedAlone])
+            return PlannedChange(
+                calendar: calendar, scope: .all, steps: [.replace(target, old: old, new: new)], sideEffects: [.datesChangedAlone],
+                requests: touched(event, master).map { .change($0, to: new, dates: old) }, otherPeople: otherPeople(event))
         }
         // The later dates as they were. Only what differs from that is a change.
         let later = try content(of: master, time: after.time, repeats: after.repeats)
@@ -144,22 +162,30 @@ package struct PlannedChange: Sendable, Equatable {
         if master.meetingLink != nil { effects.insert(.losesMeetingLink) }
         if !master.attachmentNames.isEmpty { effects.insert(.losesAttachments) }
         let shorter = try content(of: master, time: before.time, repeats: before.repeats)
-        return PlannedChange(calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: shorter), .add(id, new)], sideEffects: effects)
+        return PlannedChange(
+            calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: shorter), .add(id, new)], sideEffects: effects,
+            requests: touched(event, master).map { .change($0, to: new, dates: later) }, otherPeople: otherPeople(event))
     }
 
     package static func removing(_ event: ChangedEvent, scope: ChangeScope?) throws(Problem) -> PlannedChange {
         let date = event.date, calendar = date.event.calendar
         guard let scope = try checked(scope, event), scope != .thisOne else {
             let old = try content(of: date.event, time: date.time, repeats: nil)
-            return PlannedChange(calendar: calendar, scope: scope, steps: [.remove(target(date), old: old)])
+            return PlannedChange(calendar: calendar, scope: scope, steps: [.remove(target(date), old: old)], requests: [.remove(date)])
         }
         let (master, series, old) = try whole(event)
         let target = Target(event: master.id, version: master.version, date: nil)
-        guard scope == .thisAndLater, let (before, _) = try split(series, at: date.key) else {
-            return PlannedChange(calendar: calendar, scope: .all, steps: [.remove(target, old: old)])
+        let people = otherPeople(event)
+        guard scope == .thisAndLater, let (before, after) = try split(series, at: date.key) else {
+            return PlannedChange(
+                calendar: calendar, scope: .all, steps: [.remove(target, old: old)], requests: touched(event, master).map { .remove($0, dates: old) },
+                otherPeople: people)
         }
+        let later = try content(of: master, time: after.time, repeats: after.repeats)
         let shorter = try content(of: master, time: before.time, repeats: before.repeats)
-        return PlannedChange(calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: shorter)])
+        return PlannedChange(
+            calendar: calendar, scope: scope, steps: [.replace(target, old: old, new: shorter)],
+            requests: touched(event, master).map { .remove($0, dates: later) }, otherPeople: people)
     }
 
     // MARK: Parts
@@ -181,7 +207,8 @@ package struct PlannedChange: Sendable, Equatable {
 
     /// The series as a whole.
     private static func whole(_ event: ChangedEvent) throws(Problem) -> (Event, Series, EventContent) {
-        guard let master = event.series, case .series(let repeats) = master.repetition, master.calendar == event.date.event.calendar else { throw .notComplete }
+        guard let master = event.series, case .series(let repeats) = master.repetition, master.calendar == event.date.event.calendar, event.changedDates != nil
+        else { throw .notComplete }
         // The date must be one of this series.
         switch event.date.event.repetition {
         case .changedDate(of: master.id, _): break
@@ -189,6 +216,21 @@ package struct PlannedChange: Sendable, Equatable {
         default: throw .notComplete
         }
         return (master, Series(time: master.time, repeats: repeats), try content(of: master, time: master.time, repeats: repeats))
+    }
+
+    /// The date that the agent named, the series, and all dates that were changed by themselves. The role must allow the change
+    /// for each. All count as being at the time of the named date, because `dates` in the request says how far the series goes.
+    private static func touched(_ event: ChangedEvent, _ master: Event) -> [EventDate] {
+        let date = event.date, others = (event.changedDates ?? []).filter { $0.status != .cancelled }
+        return [date] + ([master] + others).map { EventDate(event: $0, time: date.time, key: date.key) }
+    }
+
+    private static func otherPeople(_ event: ChangedEvent) -> Set<EmailAddress> {
+        var people: Set<EmailAddress> = []
+        for date in event.changedDates ?? [] where date.status != .cancelled {
+            people.formUnion(date.guests.items.filter { !$0.isOwner }.compactMap(\.person.address))
+        }
+        return people
     }
 
     /// Nil if the date is the first one, so that the change is for all.

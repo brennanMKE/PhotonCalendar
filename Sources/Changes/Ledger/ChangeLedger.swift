@@ -166,6 +166,19 @@ package final class ChangeLedger: Sendable {
         return ChangePermit(id: try result.get(), isAgents: request.agent != nil, ledger: self)
     }
 
+    /// Whether ``permit(for:)`` would refuse it now, so that the owner isn't asked about a change that can't be made. A
+    /// request over a limit counts towards the stop switch here too.
+    func refusal(of request: PermitRequest) async -> ChangeRefusal? {
+        guard isReady else { return .ledger(.notOpened) }
+        do throws(LedgerError) {
+            return try await update { book in
+                let refusal = book.refusal(of: request)
+                if case .overLimit = refusal { book.hit() }
+                return refusal
+            }
+        } catch { return .ledger(error) }
+    }
+
     /// Whether agents may change something now. Doesn't wait.
     package var allowsChanges: Bool { signals.withLock { $0.isReady && !$0.isStopped && !$0.isStopRequested } }
     fileprivate var isReady: Bool { signals.withLock { $0.isReady } }

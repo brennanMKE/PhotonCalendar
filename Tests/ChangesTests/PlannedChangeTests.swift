@@ -24,7 +24,7 @@ private func event(
 
 /// The date of a series that begins on the given day, at the series' own time.
 private func date(_ series: Event, _ time: EventTime) -> ChangedEvent {
-    ChangedEvent(date: EventDate(event: series, time: time, key: OccurrenceKey(time)))
+    ChangedEvent(date: EventDate(event: series, time: time, key: OccurrenceKey(time)), changedDates: [])
 }
 
 private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
@@ -60,6 +60,9 @@ private func problem(_ body: () throws(PlannedChange.Problem) -> PlannedChange) 
         let own = ChangedEvent(date: EventDate(event: try event("e_1", time(8, 11), repetition: .changedDate(of: EventID("e")!, OccurrenceKey(time(8, 9)))),
                                              time: time(8, 11), key: OccurrenceKey(time(8, 9))))
         #expect(problem { () throws(PlannedChange.Problem) in try PlannedChange.removing(own, scope: nil) } == .scopeNeeded)
+        // Dates that were changed by themselves may have guests of their own.
+        let unknown = ChangedEvent(date: series.date)
+        #expect(problem { () throws(PlannedChange.Problem) in try PlannedChange.removing(unknown, scope: .all) } == .notComplete)
         // Without the series nothing can be said about its other dates.
         #expect(problem { () throws(PlannedChange.Problem) in try PlannedChange.removing(own, scope: .all) } == .notComplete)
     }
