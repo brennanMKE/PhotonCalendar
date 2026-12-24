@@ -218,6 +218,9 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
   also to the hosts `p…-caldav.icloud.com`, where Apple keeps the calendars.
 - **A CalDAV server doesn't say who made an event,** so the owner has to name the calendars that others write to (`othersWrite`). Nothing in
   them counts as the owner's.
+- **Google's `self` means the calendar, not who asks** ([events](https://developers.google.com/workspace/calendar/api/v3/reference/events)).
+  In a calendar that somebody else shares with the owner, it means that person. So it counts as the owner only in the main calendar of the
+  login. Elsewhere, invitations can't be answered, and only events that the owner's address made count as the owner's.
 - **An agent can't replace notes or guests that its role hides,** and refusals don't mention them.
 - **CalDAV event ids are hashes of the files' names,** because whoever invites the owner can choose such a name.
 - **CalDAV keeps no copy either,** so its sync (RFC 6578) isn't used. An object that can't be read is left out, and the list says that it isn't complete.

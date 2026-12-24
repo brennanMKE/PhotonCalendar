@@ -117,7 +117,7 @@ package final class GoogleSource: CalendarSource {
         return BusyTimes(spans, in: range)
     }
 
-    private func reader(for calendar: CalendarID) async throws(SourceError) -> GoogleEventReader {
+    func reader(for calendar: CalendarID) async throws(SourceError) -> GoogleEventReader {
         var owner = state.withLock { $0.owner }
         if owner == nil {
             _ = try await calendars()

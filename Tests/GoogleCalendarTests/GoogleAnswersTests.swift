@@ -10,7 +10,7 @@ private let berlin = Zone("Europe/Berlin")!
 private func json(_ text: String) throws(SourceError) -> JSONValue { try GoogleJSON.read(ByteBuffer(bytes: text.utf8)) }
 
 /// An event like Google's, with some members replaced or added. `nil` takes one out.
-private func made(_ changes: KeyValuePairs<String, String?> = [:]) throws -> Event? {
+private func made(_ changes: KeyValuePairs<String, String?> = [:], in calendar: String = "alex@example.com") throws -> Event? {
     var members: [(String, String)] = [
         ("kind", #""calendar#event""#), ("id", #""abc123""#), ("etag", #""\"3181161784712000\"""#), ("status", #""confirmed""#),
         ("htmlLink", #""https://calendar.example.com/x""#), ("summary", #""Lunch""#), ("creator", #"{"email":"alex@example.com","self":true}"#),
@@ -22,7 +22,7 @@ private func made(_ changes: KeyValuePairs<String, String?> = [:]) throws -> Eve
         if let value { members.append((key, value)) }
     }
     let text = "{" + members.map { "\"\($0.0)\":\($0.1)" }.joined(separator: ",") + "}"
-    let reader = GoogleEventReader(calendar: CalendarID("alex@example.com")!, zone: berlin, owner: EmailAddress("alex@example.com"))
+    let reader = GoogleEventReader(calendar: CalendarID(calendar)!, zone: berlin, owner: EmailAddress("alex@example.com"))
     return try reader.event(json(text))
 }
 
@@ -106,6 +106,26 @@ private func made(_ changes: KeyValuePairs<String, String?> = [:]) throws -> Eve
         // The address of an organizer can be forged in an invitation, so only "self" counts there.
         let forged = try made(["organizer": #"{"email":"alex@example.com"}"#])?.organizer
         #expect(forged != .owner)
+    }
+
+    /// There, "self" is that person, not the owner.
+    @Test func inACalendarThatSomebodyElseShares() throws {
+        let robin = #"{"email":"robin@example.com","self":true}"#, alex = #"{"email":"alex@example.com"}"#
+        func event(_ answer: String) throws -> Event {
+            let guests = #"[{"email":"robin@example.com","self":true,"responseStatus":"\#(answer)"},{"email":"alex@example.com"}]"#
+            return try #require(try made(["organizer": robin, "creator": robin, "attendees": guests], in: "robin@example.com"))
+        }
+        let theirs = try event("accepted")
+        #expect(theirs.organizer == .other(Person(name: nil, address: "robin@example.com")))
+        #expect(!theirs.guests.items.contains(where: \.isOwner) && theirs.involvesOthers && theirs.isBusy)
+        // In Robin's calendar, that time is free.
+        let declined = try event("declined")
+        #expect(!declined.isBusy)
+        // Alex added it for Robin.
+        #expect(try made(["organizer": robin, "creator": alex], in: "robin@example.com")?.organizer == .owner)
+        // Without a known login, nothing is the owner's.
+        let unknown = GoogleEventReader(calendar: CalendarID("alex@example.com")!, zone: berlin, owner: nil)
+        #expect(!unknown.isMain)
     }
 
     @Test func guests() throws {

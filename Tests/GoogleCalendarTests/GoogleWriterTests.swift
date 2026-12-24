@@ -205,6 +205,21 @@ private func edits(_ change: (inout EventEdits) -> Void) -> EventEdits {
         }
     }
 
+    /// "self" is Robin there, so an answer would be Robin's.
+    @Test func neverAnswersForSomebodyElse() async throws {
+        let robin = #"{"email":"robin@example.com","self":true}"#, kim = #"{"email":"kim@example.com"}"#
+        google.add(calendar: "robin@example.com", isMain: false, [json("party", 9, #","attendees":[\#(robin),\#(kim)]"#)])
+        google.edit("party", in: "robin@example.com", replacing: #""organizer":{"email":"alex@example.com","self":true}"#, with: #""organizer":\#(kim)"#)
+        try await run { maker in
+            let id = EventID("party")!, calendar = CalendarID("robin@example.com")!
+            let list = try await maker.source.event(id, in: calendar), date = try #require(try list.date(of: id, key: nil))
+            #expect(date.event.guests.items.map(\.isOwner) == [false, false])
+            let change = try PlannedChange.answering(ChangedEvent(date: date, changedDates: []), .accepted, scope: nil)
+            let result = try await maker.make(change)
+            #expect(result.outcome == .notDone && changes.isEmpty)
+        }
+    }
+
     // MARK: Somebody else was faster
 
     @Test func aChangeInBetweenIsNeverOverwritten() async throws {

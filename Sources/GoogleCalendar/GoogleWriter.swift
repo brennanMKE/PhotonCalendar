@@ -35,7 +35,7 @@ package struct GoogleWriter: StepWriter {
         switch step {
         case .add(let id, let new):
             var request = ProviderRequest(.post, "\(events)?\(tell)")
-            request.body = JSONOutput.object([.init("id", .string(id.value))] + new.google(insteadOf: nil, in: nil)).bytes
+            request.body = JSONOutput.object([.init("id", .string(id.value))] + new.google(insteadOf: nil, in: nil, isMain: false)).bytes
             return try await send(request, for: id, change) { event in event.map { new.matches($0) } ?? false }
         case .replace(let target, let old, let new):
             guard let name = ProviderRequest.segment(target.event.value), target.date == nil else { throw .refused }
@@ -45,7 +45,7 @@ package struct GoogleWriter: StepWriter {
             request.ifMatch = target.version.value
             var kept = stored
             if new.repeats == nil { kept = kept.removing("recurrence") }
-            request.body = JSONOutput.changed(kept, new.google(insteadOf: old, in: stored)).bytes
+            request.body = JSONOutput.changed(kept, new.google(insteadOf: old, in: stored, isMain: try await source.reader(for: calendar).isMain)).bytes
             return try await send(request, for: target.event, change) { event in event.map { $0.version != target.version && new.matches($0) } ?? false }
         case .remove(let target, _):
             guard let name = ProviderRequest.segment(target.event.value), target.date == nil else { throw .refused }
@@ -59,6 +59,8 @@ package struct GoogleWriter: StepWriter {
             guard let name = ProviderRequest.segment(target.event.value), target.date == nil else { throw .refused }
             guard let (stored, event) = try await source.stored(target.event, in: calendar), event.version == target.version, event.status != .cancelled
             else { return .not(.changedMeanwhile) }
+            // Elsewhere, "self" is somebody else.
+            guard try await source.reader(for: calendar).isMain else { throw .refused }
             guard let guests = stored.list("attendees"), guests.contains(where: { $0.flag("self") == true }) else { throw .refused }
             let word: JSONOutput = switch new { case .none: "needsAction"; case .accepted: "accepted"; case .tentative: "tentative"; case .declined: "declined" }
             let answered = guests.map { $0.flag("self") == true ? JSONOutput.changed($0, [.init("responseStatus", word)]) : .read($0) }
@@ -132,8 +134,10 @@ package struct GoogleWriter: StepWriter {
 
 extension EventContent {
     /// The members that differ from `old`, or all of them for a new event.
-    /// - Parameter stored: the event as Google has it.
-    fileprivate func google(insteadOf old: EventContent?, in stored: JSONValue?) -> [JSONOutput.Member] {
+    /// - Parameters:
+    ///   - stored: the event as Google has it.
+    ///   - isMain: whether it is in the owner's main calendar.
+    fileprivate func google(insteadOf old: EventContent?, in stored: JSONValue?, isMain: Bool) -> [JSONOutput.Member] {
         var members: [JSONOutput.Member] = []
         if time != old?.time {
             let (start, end) = time.google
@@ -143,7 +147,7 @@ extension EventContent {
         if title != old?.title { members.append(.init("summary", .string(title))) }
         if place != old?.place { members.append(.init("location", .string(place))) }
         if notes != old?.notes { members.append(.init("description", .string(notes))) }
-        if guests != old?.guests { members.append(.init("attendees", .array(attendees(in: stored)))) }
+        if guests != old?.guests { members.append(.init("attendees", .array(attendees(in: stored, isMain: isMain)))) }
         if visibility != old?.visibility {
             let word = switch visibility { case .standard: "default"; case .everyone: "public"; case .onlyOwner: "private" }
             members.append(.init("visibility", .string(word)))
@@ -153,12 +157,12 @@ extension EventContent {
     }
 
     /// Guests that stay keep their answers, and the owner stays too.
-    private func attendees(in stored: JSONValue?) -> [JSONOutput] {
+    private func attendees(in stored: JSONValue?, isMain: Bool) -> [JSONOutput] {
         let before = stored?.list("attendees") ?? []
-        let owner = before.filter { $0.flag("self") == true }.map { JSONOutput.read($0) }
+        let owner = before.filter { isMain && $0.flag("self") == true }.map { JSONOutput.read($0) }
         return owner + guests.map { guest in
             let optional = JSONOutput.Member("optional", .boolean(guest.isOptional))
-            if let known = before.first(where: { $0.flag("self") != true && $0.text("email").flatMap(EmailAddress.init) == guest.address }) {
+            if let known = before.first(where: { !(isMain && $0.flag("self") == true) && $0.text("email").flatMap(EmailAddress.init) == guest.address }) {
                 return .changed(known, [optional])
             }
             return .object([.init("email", .string(guest.address.text.untrustedValue)), optional])

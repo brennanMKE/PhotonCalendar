@@ -57,6 +57,10 @@ package struct GoogleEventReader: Sendable {
 
     package init(calendar: CalendarID, zone: Zone, owner: EmailAddress?) { (self.calendar, self.zone, self.owner) = (calendar, zone, owner) }
 
+    /// Whether this is the main calendar of the login. Google's `self` means the calendar that an event is in, not who asks. So it means
+    /// the owner only here. In a calendar that somebody else shares, it means that person.
+    var isMain: Bool { owner != nil && EmailAddress(calendar.value) == owner }
+
     /// The events in one answer.
     package func events(in body: ByteBuffer) throws(SourceError) -> [Event] {
         try GooglePage(try GoogleJSON.read(body)) { value throws(SourceError) in try event(value) }.items
@@ -99,7 +103,7 @@ package struct GoogleEventReader: Sendable {
         let attachments = value.list("attachments") ?? []
         return Event(
             id: id, calendar: calendar, version: version, time: time, repetition: repetition, status: status(value), visibility: visibility(value),
-            isBusy: isBusy(value, guests), organizer: organizer(value), title: value.text("summary"), place: value.text("location"),
+            isBusy: isBusy(value), organizer: organizer(value), title: value.text("summary"), place: value.text("location"),
             notes: value.text("description"), meetingLink: meetingLink(value), guests: guests,
             attachmentNames: attachments.lazy.map { $0.text("title") ?? "" })
     }
@@ -165,9 +169,10 @@ package struct GoogleEventReader: Sendable {
         }
     }
 
-    /// Like Google's own free/busy, an event that the owner declined doesn't take up time.
-    private func isBusy(_ value: JSONValue, _ guests: LimitedList<Guest>) -> Bool {
-        value.text("transparency") != "transparent" && !guests.items.contains { $0.isOwner && $0.answer == .declined }
+    /// Like Google's own free/busy, an event that was declined for this calendar doesn't take up time in it.
+    private func isBusy(_ value: JSONValue) -> Bool {
+        value.text("transparency") != "transparent"
+            && !(value.list("attendees") ?? []).contains { $0.flag("self") == true && $0.text("responseStatus") == "declined" }
     }
 
     private func meetingLink(_ value: JSONValue) -> String? {
@@ -179,12 +184,12 @@ package struct GoogleEventReader: Sendable {
     // MARK: People
 
     /// The owner made an event only if Google says so for both the organizer and the creator. In a calendar that others
-    /// can write to, the calendar itself is the organizer of what they add.
+    /// can write to, the calendar itself is the organizer of what they add. In somebody else's, that person is both.
     private func organizer(_ value: JSONValue) -> Organizer {
         guard let organizer = value.member("organizer") else { return .unknown }
         guard organizer.flag("self") == true else { return .other(person(organizer)) }
         guard let creator = value.member("creator") else { return .unknown }
-        if creator.flag("self") == true { return .owner }
+        if isMain, creator.flag("self") == true { return .owner }
         let creatorIsOwner = owner != nil && creator.text("email").flatMap(EmailAddress.init) == owner
         return creatorIsOwner ? .owner : .other(person(creator))
     }
@@ -201,7 +206,7 @@ package struct GoogleEventReader: Sendable {
             case "declined": .declined
             default: .none
             }
-            return Guest(person: person(guest), answer: answer, isOptional: guest.flag("optional") == true, isOwner: guest.flag("self") == true,
+            return Guest(person: person(guest), answer: answer, isOptional: guest.flag("optional") == true, isOwner: isMain && guest.flag("self") == true,
                          isRoom: guest.flag("resource") == true)
         }
         return LimitedList(guests, limit: Event.Limit.guests, isCut: value.flag("attendeesOmitted") == true)
