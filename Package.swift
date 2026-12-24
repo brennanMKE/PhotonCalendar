@@ -17,8 +17,11 @@ func library(_ name: String, _ dependencies: [Target.Dependency] = []) -> Target
     .target(name: name, dependencies: dependencies, swiftSettings: swiftSettings)
 }
 
-func tests(_ name: String, _ dependencies: [Target.Dependency] = []) -> Target {
-    .testTarget(name: "\(name)Tests", dependencies: [.target(name: name)] + dependencies, swiftSettings: swiftSettings)
+func tests(_ name: String, _ dependencies: [Target.Dependency] = [], fixtures: Bool = false) -> Target {
+    .testTarget(
+        name: "\(name)Tests", dependencies: [.target(name: name)] + dependencies,
+        // Read from the source folder, so they needn't be copied.
+        exclude: fixtures ? ["Fixtures"] : [], swiftSettings: swiftSettings)
 }
 
 let package = Package(
@@ -55,7 +58,7 @@ let package = Package(
         .executableTarget(name: "PhotonCalendarCommand", dependencies: ["PhotonCalendar"], swiftSettings: swiftSettings),
         library("CalendarTestSupport", ["CalendarCore"]),
 
-        tests("CalendarCore"),
+        tests("CalendarCore", fixtures: true),
         tests("Policy"),
         tests("AuditLog"),
         tests("Changes"),

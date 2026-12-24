@@ -12,6 +12,13 @@ package struct CivilDate: Sendable, Hashable, Comparable, CustomStringConvertibl
         self.day = day
     }
 
+    /// For a date that is known to exist.
+    init(uncheckedYear year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
     /// Days since 1 January 1970. Nil outside the years 1 to 9999.
     package init?(dayNumber: Int) {
         guard Self.dayNumbers.contains(dayNumber) else { return nil }

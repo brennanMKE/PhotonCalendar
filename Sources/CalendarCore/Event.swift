@@ -17,11 +17,22 @@ package struct Event: Sendable, Equatable {
         case onlyOwner
     }
 
+    package enum Repetition: Sendable, Equatable {
+        case none
+        /// The event is the first of a series.
+        case series(Repeats)
+        /// One date of a series that was changed or cancelled by itself.
+        case changedDate(of: EventID, OccurrenceKey)
+        /// It repeats in a way that can't be worked out.
+        case unreadable(RepeatError)
+    }
+
     package let id: EventID
     package let calendar: CalendarID
     /// Changes whenever the event does.
     package let version: EventVersion
     package let time: EventTime
+    package let repetition: Repetition
     package let status: Status
     package let visibility: Visibility
     /// Whether the owner is busy during the event.
@@ -36,7 +47,7 @@ package struct Event: Sendable, Equatable {
     package let attachmentNames: LimitedList<EventText>
 
     package init(
-        id: EventID, calendar: CalendarID, version: EventVersion, time: EventTime,
+        id: EventID, calendar: CalendarID, version: EventVersion, time: EventTime, repetition: Repetition = .none,
         status: Status = .confirmed, visibility: Visibility = .standard, isBusy: Bool = true, organizer: Organizer,
         title: String? = nil, place: String? = nil, notes: String? = nil, meetingLink: String? = nil,
         guests: LimitedList<Guest> = LimitedList([], limit: Limit.guests), attachmentNames: some Sequence<String> = []
@@ -45,6 +56,7 @@ package struct Event: Sendable, Equatable {
         self.calendar = calendar
         self.version = version
         self.time = time
+        self.repetition = repetition
         self.status = status
         self.visibility = visibility
         self.isBusy = isBusy
