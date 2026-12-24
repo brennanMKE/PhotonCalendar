@@ -168,13 +168,19 @@ Automated tests use the invented calendar and scripted servers, never a real cal
 - A system user of its own, with the login in a file only that user can read.
 - One person at first, with the rules between people built in.
 
+### Decided by the agent, 2026-12-24, to confirm
+
+The owner asked not to wait for decisions that an agent can make. Each of these can still be changed.
+
+- **Agent keys and MCP code are copied from PhotonMail** and named as copies. A shared package comes later. Until then,
+  security fixes go to both.
+- **Google is built first,** against scripted servers only. Everything outside `GoogleCalendar` is the same for CalDAV.
+
 ### Open
 
 1. **Which provider first?** The plan assumes Google. If the owner's calendar is on iCloud, CalDAV comes first.
-2. **Code shared with PhotonMail.** Both sessions suggest starting with a small copy of its agent keys and MCP code,
-   and making a shared package once PhotonMail works with a real mailbox. Until then, security fixes go to both.
-3. **Agents outside the home.** A relay the user hosts, or assistants such as Muse and Dots too?
-4. **Which organizers count as known?** Suggested: the owner's own list of people, and people whose invitations the owner
+2. **Agents outside the home.** A relay the user hosts, or assistants such as Muse and Dots too?
+3. **Which organizers count as known?** Suggested: the owner's own list of people, and people whose invitations the owner
    accepted before.
 
 ## 11. Standards

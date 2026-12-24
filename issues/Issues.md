@@ -306,17 +306,17 @@ Use the target names from `docs/PLAN.md` section 3. For work outside a target, u
 
 ## Milestones
 
-Milestones and their goals are defined in `docs/PLAN.md` section 9. Work them in order; the issue number is only a filing order. Within a milestone, take the lowest-numbered `open` issue whose **Blocked by** issues are all `resolved` or `closed`. Issues for a later milestone are filed when the one before it is nearly done. A decision or spike that a later milestone can't start without is filed early, in M0. #0010 and #0014 wait for the owner's decision: an agent prepares the proposal and leaves the issue `open`. M1 may start while #0010 and #0014 wait; M2 may not.
+Milestones and their goals are defined in `docs/PLAN.md` section 9. Work them in order; the issue number is only a filing order. Within a milestone, take the lowest-numbered `open` issue whose **Blocked by** issues are all `resolved` or `closed`. The owner asked on 2026-12-24 to file all milestones at once and to keep working without waiting for decisions that an agent can make. Such decisions are written in `docs/PLAN.md` section 10. A later milestone may start while an earlier one waits for the owner. These always wait for the owner: #0010, #0038, pushing, a real calendar and a real sign-in.
 
 | Id | Milestone | Issues | Done when |
 |---|---|---|---|
 | M0 | Foundations | #0001–#0004 | Repeating events are right across changes to and from summer time |
-| M1 | Trial calendar | #0005–#0009 | Every action is tested granted and refused, and an agent in Agora has used it |
-| M2 | Google, reading | #0010; the rest not filed | A test proves that no request can change a calendar |
-| M3 | Your own events | Not filed | Propose, add, move, remove and undo work within limits |
-| M4 | Other people | Not filed | No test reaches a guest without an approval of the exact event |
-| M5 | CalDAV | Not filed | To be planned |
-| M6 | Release | Not filed | Linux, packages and an install guide are ready |
+| M1 | Trial calendar | #0005–#0009, #0011–#0013 | Every action is tested granted and refused, and an agent in Agora has used it |
+| M2 | Google, reading | #0010, #0014–#0021 | A test proves that no request can change a calendar |
+| M3 | Your own events | #0022–#0028 | Propose, add, move, remove and undo work within limits |
+| M4 | Other people | #0029–#0032 | No test reaches a guest without an approval of the exact event |
+| M5 | CalDAV | #0033–#0035 | The tests of M4 pass for CalDAV too |
+| M6 | Release | #0036–#0039 | Linux, packages and an install guide are ready |
 
 To list one milestone's issues:
 
