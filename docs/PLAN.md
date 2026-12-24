@@ -206,6 +206,8 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **Only the owner's list says who is known.** The plan was to add people whose invitations the owner accepted before. But at Google
   the sender of an invitation can set the answers of guests, also "accepted", so an answer in the calendar proves nothing
   ([responseStatus](https://developers.google.com/workspace/calendar/api/v3/reference/events)).
+- **iCalendar is changed line by line.** Only what is different is written anew, so what PhotonCalendar doesn't know stays. Zones that aren't
+  in the IANA database are worked out from the object itself, but a series in one can't be, and is reported as unreadable.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open
