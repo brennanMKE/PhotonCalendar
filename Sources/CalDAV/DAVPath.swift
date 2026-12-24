@@ -77,8 +77,10 @@ package struct CalDAVServer: Sendable, Hashable {
     }
 
     /// iCloud keeps each account's calendars at a host of its own, such as `p42-caldav.icloud.com`. Nobody else does so.
+    package var hasPartners: Bool { host.name == "caldav.icloud.com" }
+
     private func isPartner(_ other: ProviderHost) -> Bool {
-        guard host.name == "caldav.icloud.com", other.port == 443, other.name.hasPrefix("p"), other.name.hasSuffix("-caldav.icloud.com") else { return false }
+        guard hasPartners, other.port == 443, other.name.hasPrefix("p"), other.name.hasSuffix("-caldav.icloud.com") else { return false }
         let digits = other.name.dropFirst().dropLast("-caldav.icloud.com".count)
         return 1...4 ~= digits.utf8.count && digits.utf8.allSatisfy { 0x30...0x39 ~= $0 }
     }

@@ -180,6 +180,7 @@ extension Refusal.Answer {
         case .tooManyGuests(let limit): "An event can have at most \(limit) guests."
         case .notOrganizer: "Somebody else made this event, so it can't be changed here."
         case .eventNotChangeable: "Your role can't change this event."
+        case .hiddenDetail(.meetingLinks): "This text has a link in it that your role doesn't show you, so you can't replace the text."
         case .hiddenDetail(let detail): "Your role doesn't show you the \(detail.rawValue) of events, so you can't replace them. Leave \"\(detail.rawValue)\" out."
         case .notInvited: "The owner isn't invited to this event."
         case .eventNotComplete: "This event has parts that PhotonCalendar can't read, so it doesn't change it."

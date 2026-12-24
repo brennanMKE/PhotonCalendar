@@ -305,6 +305,18 @@ private final class Writer: CalendarWriter {
         }
     }
 
+    /// Also if it is only proposed.
+    @Test func guestsOfCancelledDatesNeedInvite() async throws {
+        let series = try event(rule: "FREQ=WEEKLY;COUNT=3")
+        let cancelled = try event("e_3", repetition: .changedDate(of: series.id, OccurrenceKey(time(8))), guests: ["robin@example.com"], status: .cancelled)
+        let change = try PlannedChange.removing(
+            ChangedEvent(date: EventDate(event: series, time: series.time, key: OccurrenceKey(series.time)), changedDates: [cancelled]), scope: .all)
+        world.setRole(try Self.role([.read, .propose, .edit]))
+        for asProposal in [true, false] {
+            #expect(await refusal { () async throws(DeskRefusal) in try await desk.submit(submission(change, "c", proposal: asProposal)) } == .role(.hasGuests))
+        }
+    }
+
     @Test func whatNoRoleAllows() async throws {
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.submit(submission(PlannedChange(testing: calendar, nil, []), "1")) } == .role(.notFound))
         #expect(await refusal { () async throws(DeskRefusal) in try await desk.submit(submission(try! adding(), "2", token: "old")) } == .notAuthorized)

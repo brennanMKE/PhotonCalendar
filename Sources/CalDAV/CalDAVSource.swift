@@ -213,8 +213,8 @@ package final class CalDAVSource: CalendarSource {
             <D:href>\(XMLElement.escaped(path.target))</D:href></C:calendar-multiget>
             """)
         guard let item = list.items.first(where: { $0.path == path }) else {
-            // Only if the server says that there is none. It may just not be able to give it now.
-            if list.isCut { throw .unreadable }
+            // It must say so for this one (RFC 4791 section 7.9). It may just not be able to give it now.
+            guard list.missing.contains(path) else { throw .unreadable }
             return nil
         }
         let reader = try await reader(for: calendar)

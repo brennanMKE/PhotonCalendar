@@ -58,7 +58,8 @@ package struct CheckReport: Sendable, Equatable {
                 line("  The login may: \(configuration.scopes.sorted().map(Self.words).joined(separator: "; ")).")
             case .calDAV(let login):
                 line("CalDAV account \(account), with the user name \(quoted(login.user))")
-                line("  The password is sent only to \(quoted(login.server.host.name)).")
+                line("  The password is sent only to \(quoted(login.server.host.name))"
+                    + (login.server.hasPartners ? " and to Apple's hosts for calendars, such as \"p42-caldav.icloud.com\"." : "."))
                 line("  It lets PhotonCalendar do everything with your calendars. Only the roles limit agents.")
             }
             switch login {

@@ -153,6 +153,10 @@ package struct CalendarChanger: Sendable {
         case .add(let content): return (.adding(content, as: operation.newEventID, to: entry.id), facts)
         case .change(let id, let key, var edits, let time, let scope):
             let event = try await event(id, key, in: entry, forMore: scope == .all || scope == .thisAndLater, role)
+            let replaced = [event.date.event, event.series].compactMap(\.self).flatMap { old in
+                [edits.title.flatMap { _ in old.title }, edits.place.flatMap { _ in old.place }, edits.notes.flatMap { _ in old.notes }].compactMap(\.self)
+            }
+            do { try role.decideReplacing(replaced) } catch { throw .refused(error) }
             if time.isGiven {
                 guard let new = time.time(from: event.date.time, in: setup.zone) else { throw .badTime }
                 edits.time = new

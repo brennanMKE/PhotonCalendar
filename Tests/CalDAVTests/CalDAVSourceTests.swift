@@ -152,6 +152,21 @@ struct CalDAVSetup {
         }
     }
 
+    /// Only what the server says is missing is missing. Otherwise a removal could look done.
+    @Test func answersThatSayNothing() async throws {
+        let id = CalDAVNames.id(of: "lunch@example.com.ics")
+        try await setup.run { source in
+            _ = try await source.events(in: home, overlapping: range)
+            for answer in ["", "<response><href>/dav/calendars/alex/home/other.ics</href><status>HTTP/1.1 404 Not Found</status></response>"] {
+                server.fail(.text("<multistatus xmlns=\"DAV:\">\(answer)</multistatus>"))
+                await #expect(throws: SourceError.unreadable) { try await source.event(id, in: home) }
+            }
+            server.remove("lunch@example.com.ics", in: "home")
+            let gone = try await source.event(id, in: home)
+            #expect(gone.events.isEmpty)
+        }
+    }
+
     @Test func failures() async throws {
         try await setup.run { source in
             _ = try await source.calendars()

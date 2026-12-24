@@ -523,15 +523,17 @@ package final class ChangeDesk: Sendable {
         guard let authority = authorize(submitter) else { throw .notAuthorized }
         let requests = submission.change.requests, time = Instant(secondsSince1970: Int(clock.read().wall))
         guard !requests.isEmpty else { throw .role(.notFound) }
-        var needsApproval = false
+        let work = WorkLimit()
+        var needsApproval = false, isAnswer = false
         for request in requests {
-            switch authority.role.decide(request, asProposal: submission.asProposal, in: submission.calendar, known: authority.known, now: time) {
+            if case .answer = request { isAnswer = true }
+            switch authority.role.decide(request, asProposal: submission.asProposal, in: submission.calendar, known: authority.known, now: time, work: work) {
             case .allowed(let approval): needsApproval = needsApproval || approval
             case .refused(let refusal): throw .role(refusal)
             }
         }
         // Whoever else is told, such as a guest of a date that was cancelled by itself.
-        if !needsApproval, !submission.change.people.isEmpty {
+        if !isAnswer, !submission.change.people.isEmpty {
             guard authority.role.actions.contains(.invite) else { throw .role(.hasGuests) }
             needsApproval = true
         }

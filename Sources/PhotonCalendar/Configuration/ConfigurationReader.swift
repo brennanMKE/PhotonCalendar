@@ -245,6 +245,8 @@ struct ConfigurationReader {
             var bytes = [UInt8](repeating: 0, count: 16), usual = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
             guard inet_pton(family, text, &bytes) == 1, inet_ntop(family, bytes, &usual, socklen_t(usual.count)) != nil else { continue }
             let address = String(decoding: usual.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            // An IPv4 address in another form. Whether it means every network wouldn't be noticed.
+            if address.contains("."), family == AF_INET6 { return nil }
             // Some software reads a number with a leading zero as octal, so it would be another address.
             return family == AF_INET6 || address == text ? address : nil
         }

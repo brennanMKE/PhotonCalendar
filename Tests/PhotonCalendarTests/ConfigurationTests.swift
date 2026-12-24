@@ -61,6 +61,7 @@ private func problems(replacing old: String, with new: String) throws -> [String
         for (value, message) in [
             ("{}", "\"address\" is missing"), (#"{"address": "192.0.2.1"}"#, "\"names\" is missing"), (#"{"address": "192.0.2.1", "names": []}"#, "at least one name"),
             (good.replacing("192.0.2.1", with: "calendar.example.com"), "must be an IP address"), (good.replacing("192.0.2.1", with: "192.0.2.01"), "must be an IP address"),
+            (good.replacing("192.0.2.1", with: "::ffff:0.0.0.0"), "must be an IP address"), (good.replacing("192.0.2.1", with: "::ffff:0:0"), "must be an IP address"),
             (good.replacing("192.0.2.1", with: "192.0.2.1:443"), "must be an IP address"), (good.replacing("192.0.2.1", with: ""), "must be an IP address"),
             (good.replacing("Calendar", with: "https://calendar"), "must be a name"), (good.replacing("Calendar.example.com", with: "192.0.2.1"), "must be a name"),
             (good.replacing("Calendar", with: "*"), "must be a name"), (good.replacing("}", with: #", "privateKey": "x"}"#), "don't belong in this file"),
@@ -109,6 +110,8 @@ private func problems(replacing old: String, with new: String) throws -> [String
         let named = try calDAV(good.replacing("[]", with: "[\"personal\"]")), found = try #require(named.configuration)
         #expect(configuration.othersWrite.isEmpty && found.othersWrite == Set(found.calendars.filter { $0.name.description == "personal" }.map(\.id)) && found.othersWrite.count == 1)
         #expect(CheckReport(named, login: .password).text.contains("Others write to it"))
+        let apple = try calDAV(good.replacing("dav.example.com", with: "caldav.icloud.com")), texts = [named, apple].map { CheckReport($0, login: .password).text }
+        #expect(!texts[0].contains("p42") && texts[1].contains("sent only to \"caldav.icloud.com\" and to Apple's hosts for calendars"))
         let both = check(example.replacing(Self.google, with: "\"caldav\": {\(good)}, " + Self.google)).problems.map(\.description)
         #expect(both.contains { $0.contains("but not both") }, "\(both)")
         let none = check("{\"version\": 1}").problems.map(\.description)

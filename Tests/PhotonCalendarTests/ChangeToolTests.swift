@@ -357,6 +357,26 @@ private final class ChangeServer: Sendable {
         }
     }
 
+    /// The agent sees "[link left out]", and would write that back in place of the link.
+    @Test func textsWithHiddenLinks() async throws {
+        let text = #","place":"Hall, https://meet.example.com/a","notes":"Bring https://example.com/b.pdf""#
+        for (details, isAllowed) in [(Set<Detail>([.notes]), false), ([.notes, .meetingLinks], true)] {
+            let server = try await ChangeServer(ToolServer.role(Self.full, details: details))
+            try await server.run {
+                let id = try await server.json("add_event", add("new", text))["event"] ?? ""
+                func change(_ more: String, _ key: String) async throws -> (text: String, isError: Bool) {
+                    try await server.call("change_event", #"{"calendar":"personal","event":"\#(id)","key":"\#(key)"\#(more)}"#)
+                }
+                for (key, more) in [("a", #","place":"Hall""#), ("b", #","notes":"Nothing""#)] {
+                    let reply = try await change(more, key)
+                    #expect(reply.isError != isAllowed && reply.text.contains("has a link in it") != isAllowed, "\(reply.text)")
+                }
+                let title = try await change(#","title":"Dinner""#, "c")
+                #expect(!title.isError && server.made == (isAllowed ? 4 : 2))
+            }
+        }
+    }
+
     @Test func whatGoesWrong() async throws {
         let server = try await ChangeServer(ToolServer.role(Self.full))
         try await server.run {

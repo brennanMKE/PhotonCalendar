@@ -64,6 +64,15 @@ private func content(_ event: Event) throws -> EventContent {
         // Without rules, but with many times. Each could have its own name too.
         let dates = "\(start)\nRRULE:FREQ=DAILY" + (1...1500).map { "\nEND:VEVENT\nBEGIN:VEVENT\nUID:1\nRECURRENCE-ID;TZID=X:20270602T09\(10 + $0 % 50)00\n\(start)" }.joined()
         #expect(problem { try events(object(dates, zones: zone("X", 2000, "DTSTART:19700101T000000"))) } == .unsupported)
+        // Many dates, all the same or not, and lines without a meaning are read again for each time.
+        let many = "DTSTART:19700101T000000" + (1...10).map { _ in "\nRDATE:" + Array(repeating: "19700101T000000", count: 3000).joined(separator: ",") }.joined()
+        let some = "DTSTART:19700101T000000\nRDATE:" + Array(repeating: "19700101T000000", count: 3000).joined(separator: ",")
+        let junk = "DTSTART:19700101T000000" + String(repeating: "\nX-A:b", count: 8000)
+        for part in [many, some, junk] {
+            let object = try object(dates, zones: zone("X", 1, part))
+            let duration = clock.measure { found = problem { try events(object) } }
+            #expect(found == .unsupported && duration < .seconds(20), "\(duration)")
+        }
         // A list has a limit for all its objects together, and what one object takes counts for the next.
         let work = WorkLimit(150_000)
         #expect(problem { try reader.events(in: long, id: id, version: version, work: work) } == .unsupported && work.left == 0)
@@ -141,7 +150,7 @@ private func content(_ event: Event) throws -> EventContent {
         #expect(try event(start + "ATTENDEE:mailto:kim@example.com").organizer == .unknown)
         // Where others write, one of them may have made it, whatever it says.
         let shared = ICalendarReader(calendar: home, owners: [alex], zone: berlin, othersWrite: true)
-        for more in ["SUMMARY:x", "ORGANIZER:mailto:alex@example.com"] {
+        for more in ["SUMMARY:x", "ORGANIZER:mailto:alex@example.com", "ORGANIZER:mailto:kim@example.com"] {
             #expect(try shared.events(in: object(start + more), id: id, version: version).first?.organizer == .unknown)
         }
         #expect(try event(start + "ORGANIZER:urn:uuid:3").organizer == .other(Person(name: nil, address: nil)))

@@ -70,9 +70,11 @@ extension Role {
     }
 
     /// Whether the role may make a change, and whether the owner has to approve it.
-    /// - Parameter asProposal: the agent only suggests it.
+    /// - Parameters:
+    ///   - asProposal: the agent only suggests it.
+    ///   - work: a limit for all requests of one change together.
     package func decide(
-        _ request: ChangeRequest, asProposal: Bool = false, in calendar: CalendarFacts, known: KnownPeople, now: Instant
+        _ request: ChangeRequest, asProposal: Bool = false, in calendar: CalendarFacts, known: KnownPeople, now: Instant, work: WorkLimit = WorkLimit()
     ) -> ChangeDecision {
         do throws(Refusal) {
             // What the role lacks for every such request, before looking at the event.
@@ -107,7 +109,7 @@ extension Role {
                 let mayNeedApproval = asProposal || actions.contains(.invite)
                 if !mayNeedApproval, calendar.isShared, case .any = calendars { throw .sharedCalendar }
                 for content in [new, dates].compactMap(\.self) {
-                    guard isInWindow(content, allDates: !mayNeedApproval, now: now) else { throw .timeOutsideWindow }
+                    guard isInWindow(content, allDates: !mayNeedApproval, now: now, work) else { throw .timeOutsideWindow }
                 }
                 guard event.organizer == .owner else { throw .notOrganizer }
                 if event.involvesOthers, !actions.contains(.invite) { throw .hasGuests }
@@ -132,11 +134,11 @@ extension Role {
                 guard new.guests.count <= guestsPerEvent else {
                     throw old == nil || details.contains(.guests) ? .tooManyGuests(limit: guestsPerEvent) : .hasGuests
                 }
-                guard isInWindow(new, allDates: !needsApproval, now: now) else { throw .timeOutsideWindow }
+                guard isInWindow(new, allDates: !needsApproval, now: now, work) else { throw .timeOutsideWindow }
             }
             // Dates that the role can't see must not go away either.
             if let dates {
-                guard isInWindow(dates, allDates: !needsApproval, now: now) else { throw .timeOutsideWindow }
+                guard isInWindow(dates, allDates: !needsApproval, now: now, work) else { throw .timeOutsideWindow }
             }
             return .allowed(needsApproval: needsApproval)
         } catch {
@@ -147,6 +149,11 @@ extension Role {
     /// Whether the role may replace these details of an event. It doesn't depend on the event.
     package func decideReplacing(_ replaced: Set<Detail>) throws(Refusal) {
         if let hidden = Detail.allCases.first(where: { replaced.contains($0) && !details.contains($0) }) { throw .hiddenDetail(hidden) }
+    }
+
+    /// Whether the role may replace these texts. It may not if there is a link in one that it doesn't see, because the link would be lost.
+    package func decideReplacing(_ texts: [EventText]) throws(Refusal) {
+        if !details.contains(.meetingLinks), texts.contains(where: { $0.withoutLinks != $0 }) { throw .hiddenDetail(.meetingLinks) }
     }
 
     // MARK: Checks
@@ -195,7 +202,7 @@ extension Role {
     }
 
     /// - Parameter allDates: whether every date of a repeating event has to be in the window, or only the first.
-    private func isInWindow(_ content: EventContent, allDates: Bool, now: Instant) -> Bool {
+    private func isInWindow(_ content: EventContent, allDates: Bool, now: Instant, _ work: WorkLimit) -> Bool {
         let window = window(now: now)
         guard Self.overlaps(content.time, window) else { return false }
         let span = content.time.span(daysIn: .utc)
@@ -209,7 +216,7 @@ extension Role {
         let earlier = TimeSpan(from: .min, to: Instant(secondsSince1970: window.start.secondsSince1970 - day))!
         do throws(RepeatError) {
             for range in [later, earlier] {
-                guard try series.occurrences(in: range, daysIn: .utc, limit: 1).items.isEmpty else { return false }
+                guard try series.occurrences(in: range, daysIn: .utc, limit: 1, work: work).items.isEmpty else { return false }
             }
             return true
         } catch {
