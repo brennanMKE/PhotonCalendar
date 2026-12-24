@@ -55,7 +55,10 @@ let package = Package(
             "CalendarCore", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface", photon("HTTPCore"),
         ]),
         // Not named "photoncalendar": it would collide with PhotonCalendar on a case-insensitive disk.
-        .executableTarget(name: "PhotonCalendarCommand", dependencies: ["PhotonCalendar"], swiftSettings: swiftSettings),
+        .executableTarget(name: "PhotonCalendarCommand", dependencies: [
+            "PhotonCalendar", "CalendarCore", "Policy", "AgentInterface", "CalendarTestSupport",
+            photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("NetworkTransport"),
+        ], swiftSettings: swiftSettings),
         library("CalendarTestSupport", ["CalendarCore"]),
 
         tests("CalendarCore", fixtures: true),

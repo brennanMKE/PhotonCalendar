@@ -1,0 +1,42 @@
+# Interface for agents
+
+Everything is under `/calendar`, and every request needs `Authorization: Bearer <key>`.
+
+| Request | Answer |
+|---|---|
+| `GET /calendar/status` | `{"status":"ok"}`, or 503 while starting or stopping |
+| `POST /calendar/mcp` | The Model Context Protocol over HTTP, versions 2026-07-28 and 2025-11-25 |
+
+A request from another machine, a web page or a proxy gets 403. Without a valid key, every request gets the same 401.
+
+A tool call is answered at once with an event stream, and its result comes on that stream. If you close the
+connection, the call is stopped. Each agent can have 3 calls waiting, and a call ends after 30 seconds.
+
+## Tools
+
+| Tool | Needs | Returns |
+|---|---|---|
+| `list_calendars` | `read` or `availability` | Names, and whether others can see them |
+| `find_free_time` | `availability` | Times when the owner is free, long enough and within the given hours. Also counts events that the agent can't see |
+| `list_events` | `read` | At most 100 events in a range of time |
+| `get_event` | `read` | One event |
+
+- Times are on the clock of the owner's time zone, with its offset. Whole-day events have `firstDay` and `lastDay`.
+- An event that repeats has a `date` that names one of its dates. Give it back unchanged.
+- Text that others may have written is always in a field named `untrusted`.
+- `notShownToYou` lists what the role hides. It is the same for every event.
+- A private event has only `private`, its calendar and its time.
+- Something outside the role gets the same answer as something that doesn't exist.
+
+## Try it
+
+```bash
+swift run photoncalendar serve --port 8090
+```
+
+It serves an invented calendar around today, on this computer only, and prints a key that works until it stops. It
+also prints each line that would be in the audit log. With Claude Code:
+
+```bash
+claude mcp add --transport http calendar http://127.0.0.1:8090/calendar/mcp --header "Authorization: Bearer <key>"
+```

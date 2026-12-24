@@ -134,7 +134,7 @@ extension Role {
         guard actions.contains(action) else { throw .actionNotGranted(action) }
     }
 
-    func allows(_ name: CalendarName) -> Bool {
+    package func allows(_ name: CalendarName) -> Bool {
         switch calendars {
         case .any: true
         case .only(let names): names.contains(name)

@@ -1,6 +1,9 @@
 import CalendarCore
 
 extension AuditRecord {
+    /// The line without its end, to show it to the owner.
+    package var text: String { String(decoding: line().dropLast(), as: UTF8.self) }
+
     /// The record as one line of JSON. The fields always have this order, and the ones without a value are `null`:
     ///
     ///     {"time":"2026-12-24T16:28:00Z","who":"planner","action":"add","calendar":"home","event":null,

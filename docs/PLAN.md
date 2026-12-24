@@ -176,6 +176,10 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **Agent keys and MCP code are copied from PhotonMail** and named as copies. A shared package comes later. Until then,
   security fixes go to both.
 - **Google is built first,** against scripted servers only. Everything outside `GoogleCalendar` is the same for CalDAV.
+- **Reading tools only read.** They are stopped when the agent leaves, and up to four run at the same time. Changes get a
+  way of their own that finishes what it began.
+- **Nothing is shown without a record.** If the audit log can't be written, the tools refuse.
+- **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open
 

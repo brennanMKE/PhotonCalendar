@@ -5,8 +5,9 @@ A calendar gateway for AI agents, written in Swift. It runs on your own computer
 [PhotonMail](https://github.com/brennanMKE/PhotonMail). PhotonCalendar holds the login to your calendar.
 Each agent gets a key of its own with a limited role, and never sees the login.
 
-**Status: just started.** It can't connect to a calendar yet. The design and milestones are in
-[docs/PLAN.md](docs/PLAN.md), and the work in progress is in [issues/](issues/Issues.md).
+**Status: early.** It can't connect to a real calendar yet, but you can try it with an invented one: see
+[docs/API.md](docs/API.md). The design and milestones are in [docs/PLAN.md](docs/PLAN.md), and the work in progress is
+in [issues/](issues/Issues.md).
 
 ## Goals
 
@@ -39,7 +40,7 @@ Needs Swift 6.4 and macOS 15 or later.
 ```bash
 swift build -j 2
 swift test -j 2
-swift run photoncalendar --version
+swift run photoncalendar serve --port 8090   # an invented calendar
 ```
 
 ## License
