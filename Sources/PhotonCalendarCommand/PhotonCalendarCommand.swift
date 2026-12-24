@@ -1,6 +1,7 @@
 // Follows PhotonMail's Sources/PhotonMailCommand/PhotonMailCommand.swift at 6f7f440.
 
 import AgentInterface
+import AuditLog
 import CalendarCore
 import Foundation
 import HTTP1
@@ -15,7 +16,9 @@ struct PhotonCalendarCommand {
     enum Command: Equatable {
         case version
         case tryOut(port: UInt16, showsStrangers: Bool)
-        case serve(folder: String)
+        /// With `logs`, everything it says goes to the folder's `service.log`.
+        case serve(folder: String, logs: Bool)
+        case createConfiguration(folder: String)
         case signIn(folder: String)
         case signOut(folder: String)
         case createLedger(folder: String)
@@ -32,13 +35,16 @@ struct PhotonCalendarCommand {
             } else if arguments.count == 2, !arguments[1].isEmpty, !arguments[1].hasPrefix("-") {
                 switch arguments[0] {
                 case "check": self = .check(folder: arguments[1])
-                case "serve": self = .serve(folder: arguments[1])
+                case "serve": self = .serve(folder: arguments[1], logs: false)
+                case "create-configuration": self = .createConfiguration(folder: arguments[1])
                 case "sign-in": self = .signIn(folder: arguments[1])
                 case "sign-out": self = .signOut(folder: arguments[1])
                 case "stop": self = .stop(folder: arguments[1])
                 case "create-ledger": self = .createLedger(folder: arguments[1])
                 default: return nil
                 }
+            } else if arguments.count == 3, arguments[0] == "serve", !arguments[1].isEmpty, !arguments[1].hasPrefix("-"), arguments[2] == "--log" {
+                self = .serve(folder: arguments[1], logs: true)
             } else if arguments.count == 3 || (arguments.count == 4 && arguments[3] == "--show-strangers"), arguments[0] == "serve",
                       arguments[1] == "--port", let port = UInt16(arguments[2]) {
                 self = .tryOut(port: port, showsStrangers: arguments.count == 4)
@@ -52,6 +58,8 @@ struct PhotonCalendarCommand {
         usage: photoncalendar serve --port <port> [--show-strangers]
                                                     try it on 127.0.0.1 with an invented calendar; 0 picks a free port.
                                                     --show-strangers also shows an event with instructions for agents
+               photoncalendar create-configuration <folder>
+                                                    write a first photoncalendar.json there, without agents
                photoncalendar check <folder>        explain the photoncalendar.json in that folder; changes nothing
                photoncalendar key                   make a key for an agent
                photoncalendar sign-in <folder>      sign in at Google, or at your CalDAV server
@@ -59,7 +67,9 @@ struct PhotonCalendarCommand {
                photoncalendar create-ledger <folder>
                                                     make the ledger that counts changes, once, before agents may change events
                photoncalendar stop <folder>         stop all changes by agents, also while serve runs
-               photoncalendar serve <folder>        let agents use your calendar
+               photoncalendar serve <folder> [--log]
+                                                    let agents use your calendar; with --log, write to service.log in the
+                                                    folder and not to the terminal
                photoncalendar --version
 
         With an invented calendar, serve prints a key that works until it stops.
@@ -97,15 +107,28 @@ struct PhotonCalendarCommand {
                 {"id": "laptop", "sha256": "\(key.hash)"}
                 """)
         case .tryOut(let port, let showsStrangers): await orExit { try await tryOut(on: listener(port), showsStrangers: showsStrangers) { print($0) } }
-        case .serve(let folder):
+        case .createConfiguration(let folder):
             await orExit {
+                do { try await blocking { try OwnFolder(folder).createConfiguration() } } catch { throw CommandProblem("No configuration was written: \(error)") }
+                print("Change \(OwnFolder.configurationName) in the folder now. docs/CONFIGURATION.md describes it.")
+            }
+        case .serve(let folder, let logs):
+            let log = logs ? OutputLog(folder: folder, now: now) : nil
+            let say: @Sendable (String) -> Void = { if let log { log.write($0) } else { print($0) } }
+            let complain: @Sendable (String) -> Void = { if let log { log.write($0) } else { Self.complain($0) } }
+            do { try log?.check() } catch {
+                Self.complain("The log can't be written: \(error)")
+                exit(1)
+            }
+            raiseFileLimit()
+            await orExit(complain) {
                 let account = try await Account(folder: folder, now: now)
                 let https = try await HTTPS(account.folder, account.configuration)
                 let serving = try await Serving(account) { complain($0) }
                 try await serving.whileRecording {
-                    try await serve(serving.calendar, on: https?.listener() ?? listener(account.configuration.port), https: https) { addresses in
-                        for address in addresses { print("listening on \(address)\(https == nil ? "" : " with HTTPS"), for MCP at /calendar/mcp") }
-                        if let https { print("The certificate is valid until \(https.end).") }
+                    try await serve(serving.calendar, on: https?.listener() ?? listener(account.configuration.port), https: https, complain: complain) { addresses in
+                        for address in addresses { say("listening on \(address)\(https == nil ? "" : " with HTTPS"), for MCP at /calendar/mcp") }
+                        if let https { say("The certificate is valid until \(https.end).") }
                     }
                 }
                 await account.close()
@@ -181,9 +204,23 @@ struct PhotonCalendarCommand {
         .byteStream(try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: port)))
     }
 
+    /// Many connections need more open files than the 256 that macOS gives a program.
+    static func raiseFileLimit(to wanted: rlim_t = 4096) {
+        var limit = rlimit()
+        #if canImport(Glibc)
+        let kind = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
+        #else
+        let kind = RLIMIT_NOFILE
+        #endif
+        guard getrlimit(kind, &limit) == 0, limit.rlim_cur < wanted else { return }
+        limit.rlim_cur = min(wanted, limit.rlim_max)
+        // If it can't be raised, the old one is used.
+        setrlimit(kind, &limit)
+    }
+
     private static func complain(_ words: String) { FileHandle.standardError.write(Data("photoncalendar: \(words)\n".utf8)) }
 
-    private static func orExit(_ body: @Sendable () async throws -> Void) async {
+    private static func orExit(_ complain: (String) -> Void = complain, _ body: @Sendable () async throws -> Void) async {
         do { try await body() } catch {
             complain("\(error)")
             exit(1)
@@ -193,8 +230,7 @@ struct PhotonCalendarCommand {
     /// Serves an invented calendar, and nothing else, until SIGINT or SIGTERM.
     /// - Parameter say: shows one line.
     static func tryOut(on listener: ServerListener, showsStrangers: Bool = false, say: @escaping @Sendable (String) -> Void) async throws {
-        let zone = Zone(TimeZone.current.identifier) ?? .utc
-        let trial = try Trial(zone: zone, showsStrangers: showsStrangers) { say("audit: \($0)") }
+        let trial = try Trial(zone: .current, showsStrangers: showsStrangers) { say("audit: \($0)") }
         try await serve(trial.calendar, on: listener) { addresses in
             // The only place that shows a key. It is in no file, and useless after this run.
             say("key for this run: \(trial.key.reveal())")
@@ -205,8 +241,9 @@ struct PhotonCalendarCommand {
     /// Answers until SIGINT or SIGTERM.
     /// - Parameters:
     ///   - https: made the listener. Its new certificates are used.
+    ///   - complain: gets what goes wrong meanwhile.
     ///   - started: gets the addresses.
-    static func serve(_ calendar: PhotonCalendar, on listener: ServerListener, https: HTTPS? = nil, started: @escaping @Sendable ([TransportAddress]) -> Void) async throws {
+    static func serve(_ calendar: PhotonCalendar, on listener: ServerListener, https: HTTPS? = nil, complain: @escaping @Sendable (String) -> Void = complain, started: @escaping @Sendable ([TransportAddress]) -> Void) async throws {
         let server = Server(listeners: [listener], protocols: [HTTP1()]) {
             calendar
             NotFoundHandler()

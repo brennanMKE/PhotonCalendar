@@ -8,12 +8,15 @@ import Glibc
 import Musl
 #endif
 
-/// Adds lines to the log's file and replaces it when it is full. Every call blocks.
+/// Adds lines to the audit log's file, or to that of ``OutputLog``, and replaces it when it is full. Every call blocks.
 ///
 /// Each write opens the folder and the file again. So nothing written goes to a file that somebody
 /// moved or deleted, a failure leaves no state to clean up, and an idle log holds nothing open.
 struct AuditFile: Sendable {
     static let name = "audit.jsonl"
+
+    /// Its name in the folder.
+    let name: String
 
     /// Part of a failed write that couldn't be removed.
     private struct Leftover {
@@ -29,8 +32,9 @@ struct AuditFile: Sendable {
     let calls: any FileCalls
     private var leftover: Leftover?
 
-    init(folder: String, sizeLimit: Int, filesKept: Int, calls: any FileCalls) {
+    init(folder: String, name: String = Self.name, sizeLimit: Int, filesKept: Int, calls: any FileCalls) {
         self.folder = folder
+        self.name = name
         self.sizeLimit = sizeLimit
         self.filesKept = filesKept
         self.calls = calls
@@ -85,7 +89,7 @@ struct AuditFile: Sendable {
     private mutating func openFile(in folder: borrowing Descriptor, adding count: Int) throws(AuditLogError) -> Descriptor {
         // Again after replacing it, and if another process just did.
         for _ in 0..<4 {
-            let raw = openat(folder.raw, Self.name, O_RDWR | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            let raw = openat(folder.raw, name, O_RDWR | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard raw >= 0 else {
                 let code = errno
                 throw code == ELOOP ? .fileNotPrivate : .system(.openFile, code: code)
@@ -98,7 +102,7 @@ struct AuditFile: Sendable {
             }
             let status = try status(of: file)
             guard file.isPrivateFile(status) else { throw .fileNotPrivate }
-            guard let current = try self.status(of: Self.name, in: folder), current.isSameFile(as: status)
+            guard let current = try self.status(of: name, in: folder), current.isSameFile(as: status)
             else { continue }
 
             var size = Int64(status.st_size)
@@ -118,7 +122,7 @@ struct AuditFile: Sendable {
 
     /// Gives every file the next number. If it stops halfway, the next call goes on from there.
     private func replaceFile(in folder: borrowing Descriptor) throws(AuditLogError) {
-        func numbered(_ number: Int) -> String { number == 0 ? Self.name : "\(Self.name).\(number)" }
+        func numbered(_ number: Int) -> String { number == 0 ? name : "\(name).\(number)" }
         // Left from a time when more files were kept.
         var extra = filesKept + 1
         while try status(of: numbered(extra), in: folder) != nil {

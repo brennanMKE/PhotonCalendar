@@ -5,7 +5,8 @@ A calendar gateway for AI agents, written in Swift. It runs on your own computer
 [PhotonMail](https://github.com/brennanMKE/PhotonMail). PhotonCalendar holds the login to your calendar.
 Each agent gets a key of its own with a limited role, and never sees the login.
 
-**Status: early.** It can read a Google calendar, but that was only tested against a scripted server. Try it with an invented one: see
+**Status: early.** It can read and change calendars at Google or at a CalDAV server, but only scripted servers were tried, never a real calendar. You can't approve
+changes yet, so agents can only change events without guests. Try it with an invented one: see
 [docs/API.md](docs/API.md). [docs/CONFIGURATION.md](docs/CONFIGURATION.md) describes the file with
 the roles, which `photoncalendar check` explains. The design and milestones are in [docs/PLAN.md](docs/PLAN.md), and the work in progress is
 in [issues/](issues/Issues.md).
@@ -43,6 +44,10 @@ swift build -j 2
 swift test -j 2
 swift run photoncalendar serve --port 8090   # an invented calendar
 ```
+
+## Installing
+
+[docs/INSTALL.md](docs/INSTALL.md) for a Mac, and [docs/LINUX.md](docs/LINUX.md). Neither was tried with a real calendar yet.
 
 ## License
 

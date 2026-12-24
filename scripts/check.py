@@ -69,6 +69,9 @@ def main():
     package = json.loads(run("swift", "package", "dump-package", quiet=True))
     sources = {str(p.relative_to(ROOT / "Sources")): p.read_text() for p in (ROOT / "Sources").rglob("*.swift")}
     problems = package_problems(package) + source_problems(sources) + secret_problems(committed_files())
+    if not problems and sys.platform == "darwin":
+        # The install scripts, with an invented Mac.
+        run(sys.executable, "scripts/macos/test_service.py")
     if not problems:
         # The rules are quick, so report them before spending time on a build.
         run("swift", "build", "-j", jobs, "--build-tests")

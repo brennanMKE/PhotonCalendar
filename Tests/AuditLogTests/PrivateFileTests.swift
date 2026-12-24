@@ -1,3 +1,4 @@
+import CalendarCore
 import Foundation
 import Testing
 
@@ -102,5 +103,19 @@ import Testing
         calls.set { $0.longestWrite = 3 }
         #expect(replace("new text") == nil)
         #expect(try folder.text("logins") == "new text" && folder.names == ["logins"])
+    }
+}
+
+@Suite struct OutputLogTests {
+    /// Two files at most, each below the limit, and no line that breaks another.
+    @Test func neverOverTheLimit() throws {
+        let folder = try TestFolder()
+        let log = OutputLog(folder: folder.path, sizeLimit: 1000, now: { Instant(secondsSince1970: 1_811_900_000) })
+        for number in 0..<60 { log.write("line \(number)\n" + String(repeating: "x", count: number * 10)) }
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(files == ["service.log", "service.log.1"])
+        for file in files { #expect(try Data(contentsOf: URL(filePath: folder.path(file))).count < 1000) }
+        let lines = try folder.text("service.log").split(separator: "\n")
+        #expect(lines.last?.hasPrefix("2027-06-02T") == true && lines.last?.contains("+00:00 line 59 xxx") == true, "\(lines)")
     }
 }

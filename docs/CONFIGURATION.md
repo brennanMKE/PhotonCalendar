@@ -6,10 +6,11 @@ complete example.
 
 ```bash
 mkdir -m 700 ~/.photoncalendar
-cp docs/example-config.json ~/.photoncalendar/photoncalendar.json
-chmod 600 ~/.photoncalendar/photoncalendar.json
+photoncalendar create-configuration ~/.photoncalendar     # writes a first file, without agents
 photoncalendar check ~/.photoncalendar
 ```
+
+**If the folder is yours, every program that you run can read the login in it.** [INSTALL.md](INSTALL.md) gives PhotonCalendar a user of its own, so that they can't.
 
 `check` explains in words what each agent can and can't do, and warns about risky roles. It changes nothing and connects
 to nothing. Its exit status is 0 if the file can be used, also with warnings, 1 if not, and 2 for a wrong command line.
@@ -21,6 +22,7 @@ to nothing. Its exit status is 0 if the file can be used, also with warnings, 1 
 | `caldav-login` | The password for your CalDAV server. **Whoever can read it can use your calendars** |
 | `certificate.pem`, `private-key.pem` | Yours to put there, only for `https`. **Whoever can read the key can pretend to be PhotonCalendar** |
 | `audit.jsonl` | What agents asked for, and what was decided |
+| `service.log` | What `serve` says, if it is started with `--log`. At most 2 MiB with the old file, `service.log.1` |
 | `changes` | The [ledger](CHANGE-LEDGER.md) of changes, with the earlier versions of events. Only if agents may change something |
 
 If any of these or the folder can be opened by others, also through an access control list, PhotonCalendar doesn't use it.
@@ -63,7 +65,7 @@ Move the folder only as a whole.
 
 ## Signing in
 
-**Not tried with the real Google yet** (#0010).
+You need an app of your own at Google: [GOOGLE.md](GOOGLE.md). **Not tried with the real Google yet** (#0010).
 
 ```bash
 photoncalendar sign-in ~/.photoncalendar

@@ -191,6 +191,7 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **HTTPS comes from PhotonHTTP's client,** to Google's two hosts only. It has no HTTPS on Linux yet, so there the provider isn't
   available (#0036).
 - **The login is in a file** that only PhotonCalendar's user can read. If that user is you, every program you run can read it.
+- **A service with a user of its own** is the way to install it. Its output is in the same private folder. It starts only once somebody has signed in.
 - **One private folder** holds the configuration, the login, the audit log and later the change ledger, so that limits can't be
   started anew by moving only a part. It answers on its own computer only, unless the file has `https`.
 - **Other computers need HTTPS.** There is one place where PhotonCalendar answers: this computer without TLS, or an address with it, never both. The

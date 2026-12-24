@@ -139,6 +139,7 @@ package struct OwnFolder: Sendable {
 
     package enum Problem: Error, Sendable, Hashable, CustomStringConvertible {
         case noConfiguration
+        case alreadyThere
         /// Every zone in the file would look wrong.
         case noTimeZones
         case configuration(PrivateFileError)
@@ -146,6 +147,7 @@ package struct OwnFolder: Sendable {
         package var description: String {
             switch self {
             case .noConfiguration: "there is no \(OwnFolder.configurationName) in it"
+            case .alreadyThere: "there is a \(OwnFolder.configurationName) in it already"
             case .noTimeZones: "this system has no data about time zones, or it is damaged; on Linux install the package tzdata"
             case .configuration(let problem): "\(OwnFolder.configurationName) can't be used: \(problem)"
             }
@@ -158,6 +160,35 @@ package struct OwnFolder: Sendable {
     package var logins: LoginFile { LoginFile(folder: path) }
     package var password: CalDAVLoginFile { CalDAVLoginFile(folder: path) }
     package var ledger: ChangeLedger { ChangeLedger(folder: path) }
+
+    /// A file to begin with, without agents. It never replaces one.
+    package func createConfiguration() throws(Problem) {
+        let text = """
+            {
+              "version": 1,
+              "port": 8090,
+              "timeZone": "\(Zone.current.name)",
+              "google": {
+                "account": "you@example.com",
+                "appID": "the client ID of your app at Google"
+              },
+              "calendars": {},
+              "knownPeople": [],
+              "roles": {},
+              "agents": {}
+            }
+
+            """
+        let file = PrivateFile(folder: path, name: Self.configurationName, limit: 1024 * 1024)
+        var isThere = false
+        do {
+            _ = try file.change { (old) throws(Never) in
+                isThere = old != nil
+                return isThere ? nil : Array(text.utf8)
+            }
+        } catch { throw .configuration(error) }
+        if isThere { throw .alreadyThere }
+    }
 
     /// **Only for the owner's own command.** An empty ledger has counted nothing, so nothing else may make one.
     package func createLedger() async throws(LedgerError) { try await ledger.create() }

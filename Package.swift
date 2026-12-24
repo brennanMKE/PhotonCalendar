@@ -60,7 +60,7 @@ let package = Package(
         ]),
         // Not named "photoncalendar": it would collide with PhotonCalendar on a case-insensitive disk.
         .executableTarget(name: "PhotonCalendarCommand", dependencies: [
-            "PhotonCalendar", "CalendarCore", "Policy", "AgentInterface", "CalendarTestSupport",
+            "PhotonCalendar", "CalendarCore", "Policy", "AuditLog", "AgentInterface", "CalendarTestSupport",
             photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("NetworkTransport"),
             // Reads certificates and keys. No certificate is asked for.
             photon("ACME"),
@@ -86,8 +86,8 @@ let package = Package(
         tests("AgentInterface"),
         tests("PhotonCalendar", ["CalendarTestSupport", "CalDAV", "Changes", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("PhotonCalendarCommand", [
-            "PhotonCalendar", "GoogleCalendar", "CalDAV", "ProviderHTTP", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", "Changes", "Policy", photon("HTTPCore"), photon("HTTP1"),
-            photon("HTTPServer"), photon("HTTPClient"), photon("NetworkTransport"), photon("ACME"),
+            "PhotonCalendar", "GoogleCalendar", "CalDAV", "ProviderHTTP", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", "Changes", "Policy", "AuditLog", photon("HTTPCore"), photon("HTTP1"),
+            photon("HTTPServer"), photon("HTTPClient"), photon("HTTPTestSupport"), photon("NetworkTransport"), photon("ACME"),
         ]),
         tests("CalendarTestSupport"),
     ],

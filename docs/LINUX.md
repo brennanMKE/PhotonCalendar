@@ -25,6 +25,21 @@ The script installs nothing and writes only below `.build/linux-x86_64` and `.bu
 | Time zones | From the program or the system. If neither has them, every command that needs them stops and says so. Install `tzdata` then |
 | The port | PhotonHTTP listens with `SO_REUSEPORT`, so another program of the **same user** can share the port and get keys of agents (PhotonHTTP's issue 0299). Use a user of its own |
 
+## As a service
+
+**Never tried yet** (#0037). [photoncalendar.service](../scripts/linux/photoncalendar.service) runs it as a user of its own, so that your other programs can't
+read its login. As root:
+
+```bash
+useradd --system --home-dir /var/lib/photoncalendar --shell /usr/sbin/nologin --user-group photoncalendar
+install -m 755 photoncalendar /usr/local/bin/photoncalendar
+install -m 644 photoncalendar.service /etc/systemd/system/photoncalendar.service
+install -d -m 700 -o photoncalendar -g photoncalendar /var/lib/photoncalendar
+sudo -u photoncalendar photoncalendar create-configuration /var/lib/photoncalendar
+```
+
+Then configure it and sign in as in [INSTALL.md](INSTALL.md), with this user and folder, and start it with `systemctl enable --now photoncalendar`.
+
 ## To run on a Linux machine
 
 As a user that isn't root, and without a real calendar.

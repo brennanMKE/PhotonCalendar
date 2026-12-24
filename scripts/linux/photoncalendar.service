@@ -1,0 +1,45 @@
+# PhotonCalendar as a service of systemd. docs/LINUX.md says how to install it. Never tried yet (#0037).
+[Unit]
+Description=PhotonCalendar
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# A user of its own, so other programs can't read the login. systemd makes the folder for it.
+User=photoncalendar
+Group=photoncalendar
+StateDirectory=photoncalendar
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/photoncalendar serve /var/lib/photoncalendar --log
+# Not after a mistake that only the owner can repair every second.
+Restart=on-failure
+RestartSec=30
+# A change on its way has 25 seconds to get its result.
+TimeoutStopSec=40
+# They could have the login in them.
+LimitCORE=0
+LimitNOFILE=4096
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

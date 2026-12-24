@@ -36,7 +36,7 @@ package enum AuditLogError: Error, Sendable, Hashable, CustomStringConvertible {
         case .folderNotPrivate:
             "its folder must belong to the user that runs PhotonCalendar, and nobody else may write there: try chmod 700, and chmod -N on macOS"
         case .fileNotPrivate:
-            "\(AuditFile.name) must be an ordinary file of the user that runs PhotonCalendar, and others must have no access: try chmod 600, "
+            "it must be an ordinary file of the user that runs PhotonCalendar, and others must have no access: try chmod 600, "
                 + "and chmod -N on macOS"
         case .inUse: "another process is writing to it"
         case .system(let step, let code): "\(String(cString: strerror(code))) (\(step))"

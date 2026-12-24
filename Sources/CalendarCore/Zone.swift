@@ -7,6 +7,8 @@ package struct Zone: Sendable, Hashable, CustomStringConvertible {
     private let data: TimeZone
 
     package static let utc = Zone("UTC")!
+    /// The one that this computer uses.
+    package static var current: Zone { Zone(TimeZone.current.identifier) ?? .utc }
 
     /// Nil if the system doesn't know the zone. Abbreviations such as `PST` and offsets such as `GMT+2` are
     /// refused, because they don't say when summer time starts.
