@@ -131,6 +131,26 @@ private struct ImpatientClock: Clock {
         }
     }
 
+    /// The command works from another process while `serve` runs, and after a restart.
+    @Test func stopping() async throws {
+        let google = Self.calendar()
+        try await run(google) { serve in
+            for run in 0..<2 {
+                let serving = try await serve()
+                try await serving.whileRecording {
+                    let add = #""title":"New","start":"2027-06-04","end":"2027-06-04"}"#
+                    if run == 0 {
+                        let first = try await call(serving, .addEvent, #"{"calendar":"personal","key":"1","# + add)
+                        guard case .status(.ended(.done), _) = first else { Issue.record("\(first)"); return }
+                        try await serving.folder.stopChanges()
+                    }
+                    #expect(try await call(serving, .addEvent, #"{"calendar":"personal","key":"2","# + add) == .desk(.ledger(.stopped)))
+                }
+            }
+            #expect(google.calendarRequests.count { !$0.isReading } == 1)
+        }
+    }
+
     /// Somebody is invited after the owner looked, to the event or to a single date of it. The approval doesn't hold for them.
     @Test(arguments: [
         (ChangeTool.changeEvent, "gym", #""event":"gym","date":"20270602T033320Z","dates":"all","title":"x""#, "gym_2"),

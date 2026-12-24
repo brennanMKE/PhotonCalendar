@@ -19,6 +19,7 @@ struct PhotonCalendarCommand {
         case signIn(folder: String)
         case signOut(folder: String)
         case createLedger(folder: String)
+        case stop(folder: String)
         case check(folder: String)
         case key
 
@@ -34,6 +35,7 @@ struct PhotonCalendarCommand {
                 case "serve": self = .serve(folder: arguments[1])
                 case "sign-in": self = .signIn(folder: arguments[1])
                 case "sign-out": self = .signOut(folder: arguments[1])
+                case "stop": self = .stop(folder: arguments[1])
                 case "create-ledger": self = .createLedger(folder: arguments[1])
                 default: return nil
                 }
@@ -53,6 +55,7 @@ struct PhotonCalendarCommand {
                photoncalendar sign-out <folder>     end the login at Google
                photoncalendar create-ledger <folder>
                                                     make the ledger that counts changes, once, before agents may change events
+               photoncalendar stop <folder>         stop all changes by agents, also while serve runs
                photoncalendar serve <folder>        let agents use the calendar at Google
                photoncalendar --version
 
@@ -117,6 +120,11 @@ struct PhotonCalendarCommand {
             await orExit {
                 try await Account(folder: folder, now: now).signOut()
                 print("The login has ended.")
+            }
+        case .stop(let folder):
+            await orExit {
+                do { try await OwnFolder(folder).stopChanges() } catch { throw CommandProblem("Changes were NOT stopped: \(error). End photoncalendar serve instead.") }
+                print("Agents can't change anything any more. They can still read.")
             }
         case .createLedger(let folder):
             await orExit {

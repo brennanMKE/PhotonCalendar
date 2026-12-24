@@ -134,6 +134,10 @@ package struct OwnFolder: Sendable {
     /// **Only for the owner's own command.** An empty ledger has counted nothing, so nothing else may make one.
     package func createLedger() async throws(LedgerError) { try await ledger.create() }
 
+    /// Stops all changes by agents. It needs no proof of who asks, because it only makes less possible. Going on needs the owner
+    /// (#0028).
+    package func stopChanges() async throws(LedgerError) { try await ledger.stop() }
+
     package func check() throws(Problem) -> ConfigurationCheck {
         let bytes: [UInt8]?
         do { bytes = try PrivateFile(folder: path, name: Self.configurationName, limit: 1024 * 1024).read() } catch { throw .configuration(error) }

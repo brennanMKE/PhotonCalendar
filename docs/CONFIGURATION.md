@@ -81,6 +81,8 @@ photoncalendar create-ledger ~/.photoncalendar
 
 - Do this once, before a role has `propose`, `edit`, `invite` or `respond`. The ledger counts changes for the limits and keeps the earlier
   versions. If it is missing or damaged, `serve` doesn't start. Don't delete it to get rid of an error: that also resets the limits.
+- `photoncalendar stop ~/.photoncalendar` stops all changes by agents, also while `serve` runs and after a restart. There is no command
+  yet to go on (#0028), because it must be sure that it is you.
 - **You can't approve changes yet** (#0028), so what needs your approval only waits until it expires. A role with `edit` changes events
   without guests at once.
 

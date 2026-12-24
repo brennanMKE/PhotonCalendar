@@ -8,6 +8,7 @@ import HTTPCore
 /// `photoncalendar serve <folder>`: the calendar at Google, with the roles and keys of the configuration.
 package struct Serving: Sendable {
     package let calendar: PhotonCalendar
+    let folder: OwnFolder
     private let audit: AuditLog
     /// Nil if no agent may ask for changes.
     private let ledger: ChangeLedger?
@@ -19,6 +20,7 @@ package struct Serving: Sendable {
     /// - Parameter report: gets a line when the audit log stops working, and when it works again.
     package init(_ account: Account, report: @escaping @Sendable (String) -> Void) async throws {
         let (folder, configuration) = (account.folder, account.configuration)
+        self.folder = folder
         let login: GoogleLogin?
         do { login = try await blocking { try configuration.login(in: folder) } } catch { throw CommandProblem("\(error)") }
         guard let login else { throw CommandProblem("Nobody has signed in yet. Run: photoncalendar sign-in <folder>") }
