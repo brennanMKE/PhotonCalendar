@@ -95,6 +95,8 @@ extension EventList {
         case (.series(let repeats), let key?):
             guard let time = try Series(time: event.time, repeats: repeats).time(of: key) else { return nil }
             return EventDate(event: event, time: time, key: key)
+        // Google gives each date an id of its own.
+        case (.changedDate(_, let own), let key?) where own == key: return EventDate(event: event, time: event.time, key: own)
         case (.none, _), (.changedDate, _), (.series, nil): return nil
         }
     }

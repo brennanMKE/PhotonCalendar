@@ -48,7 +48,7 @@ let package = Package(
         library("AuditLog", ["CalendarCore", photon("HTTPCore")]),
         library("Changes", ["CalendarCore", "Policy", "AuditLog"]),
         // Imports Changes, never the reverse: Changes alone can create an approved change.
-        library("GoogleCalendar", ["CalendarCore", "Changes", "JSON", photon("HTTPCore")]),
+        library("GoogleCalendar", ["CalendarCore", "AuditLog", "Changes", "JSON", photon("HTTPCore"), photon("HTTPClient"), photon("NetworkTransport")]),
         // No Changes and no provider here, so agent code can't reach approvals or a calendar.
         library("AgentInterface", ["CalendarCore", "Policy", "JSON", photon("HTTPCore")]),
         // The only target that connects the parts.
@@ -60,14 +60,17 @@ let package = Package(
             "PhotonCalendar", "CalendarCore", "Policy", "AgentInterface", "CalendarTestSupport",
             photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("NetworkTransport"),
         ], swiftSettings: swiftSettings),
-        library("CalendarTestSupport", ["CalendarCore"]),
+        library("CalendarTestSupport", ["CalendarCore", "JSON", photon("HTTPCore")]),
 
         tests("CalendarCore", fixtures: true),
         tests("JSON", [photon("HTTPCore")]),
         tests("Policy"),
         tests("AuditLog"),
         tests("Changes"),
-        tests("GoogleCalendar", ["CalendarTestSupport", photon("HTTPCore")]),
+        tests("GoogleCalendar", [
+            "AuditLog", "CalendarTestSupport", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPClient"), photon("HTTPTestSupport"),
+            photon("NetworkTransport"),
+        ]),
         tests("AgentInterface"),
         tests("PhotonCalendar", ["CalendarTestSupport", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("CalendarTestSupport"),

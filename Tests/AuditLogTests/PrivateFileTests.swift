@@ -1,0 +1,106 @@
+import Foundation
+import Testing
+
+@testable import AuditLog
+
+@Suite(.timeLimit(.minutes(1))) struct PrivateFileTests {
+    private let folder: TestFolder
+    private let calls = FaultyCalls()
+    private let file: PrivateFile
+
+    init() throws {
+        folder = try TestFolder()
+        file = PrivateFile(folder: folder.path, name: "logins", limit: 40_000, calls: calls)
+    }
+
+    private func problem(_ body: () throws(PrivateFileError) -> Void) -> PrivateFileError? {
+        do throws(PrivateFileError) {
+            try body()
+            return nil
+        } catch {
+            return error
+        }
+    }
+    private func readProblem() -> PrivateFileError? { problem { () throws(PrivateFileError) in _ = try file.read() } }
+    private func replace(_ text: String) -> PrivateFileError? { problem { () throws(PrivateFileError) in try file.replace(with: Array(text.utf8)) } }
+
+    @Test func writingAndReading() throws {
+        #expect(try file.read() == nil)
+        let long = String(repeating: "x", count: 40_000)
+        for text in ["one", long, ""] {
+            #expect(replace(text) == nil)
+            #expect(try file.read() == Array(text.utf8))
+        }
+        #expect(try folder.names == ["logins"])
+        let mode = try FileManager.default.attributesOfItem(atPath: folder.path("logins"))[.posixPermissions] as? Int
+        #expect(mode == 0o600)
+        #expect(replace(long + "x") == .tooLarge(limit: 40_000))
+        try folder.write(long + "x", to: "logins")
+        #expect(readProblem() == .tooLarge(limit: 40_000))
+    }
+
+    @Test func changing() throws {
+        #expect(replace("one") == nil)
+        _ = try file.change { (old) throws(Never) in old.map { $0 + Array(" two".utf8) } }
+        #expect(try folder.text("logins") == "one two")
+        // Leaving it, and a problem of the caller, change nothing.
+        _ = try file.change { (_) throws(Never) in nil }
+        let result = try file.change { (_) throws(CancellationError) in throw CancellationError() }
+        if case .success = result { #expect(Bool(false)) }
+        #expect(try folder.text("logins") == "one two")
+    }
+
+    @Test func onlyAPrivateFileInAPrivateFolder() throws {
+        #expect(replace("secret") == nil)
+        for mode in [0o640, 0o604, 0o620] {
+            try folder.setMode(mode, of: folder.path("logins"))
+            #expect(readProblem() == .fileNotPrivate && replace("new") == .fileNotPrivate)
+        }
+        try folder.setMode(0o600, of: folder.path("logins"))
+        for mode in [0o750, 0o701, 0o711] {
+            try folder.setMode(mode, of: folder.path)
+            #expect(readProblem() == .folderNotPrivate && replace("new") == .folderNotPrivate)
+        }
+        try folder.setMode(0o700, of: folder.path)
+        #expect(try folder.text("logins") == "secret")
+
+        try FileManager.default.linkItem(atPath: folder.path("logins"), toPath: folder.path("second"))
+        #expect(readProblem() == .fileNotPrivate)
+        try FileManager.default.removeItem(atPath: folder.path("second"))
+        try FileManager.default.moveItem(atPath: folder.path("logins"), toPath: folder.path("real"))
+        try FileManager.default.createSymbolicLink(atPath: folder.path("logins"), withDestinationPath: folder.path("real"))
+        #expect(readProblem() == .fileNotPrivate)
+        try FileManager.default.removeItem(atPath: folder.path("logins"))
+        try FileManager.default.createDirectory(atPath: folder.path("logins"), withIntermediateDirectories: false)
+        #expect(readProblem() == .fileNotPrivate)
+    }
+
+    #if canImport(Darwin)
+    @Test func accessListsCount() throws {
+        #expect(replace("secret") == nil)
+        try setAccessList("allow:read", of: folder.path("logins"))
+        #expect(readProblem() == .fileNotPrivate)
+        try setAccessList(nil, of: folder.path("logins"))
+        #expect(readProblem() == nil)
+        try setAccessList("allow:read", of: folder.path)
+        #expect(readProblem() == .folderNotPrivate)
+        try setAccessList(nil, of: folder.path)
+    }
+    #endif
+
+    /// Whatever goes wrong, there is the old file or the new one, and nothing else.
+    @Test func aFailureLeavesTheOldFile() throws {
+        #expect(replace("old") == nil)
+        for change: (inout FaultyCalls.Faults) -> Void in [{ $0.room = 2 }, { $0.syncFails = true }, { $0.renamesLeft = 0 }] {
+            calls.set(change)
+            #expect(replace("new text") != nil)
+            #expect(try folder.text("logins") == "old" && folder.names == ["logins"])
+            calls.set { $0 = .init() }
+        }
+        // What a crash left is removed.
+        try folder.write("half", to: "logins.new")
+        calls.set { $0.longestWrite = 3 }
+        #expect(replace("new text") == nil)
+        #expect(try folder.text("logins") == "new text" && folder.names == ["logins"])
+    }
+}

@@ -50,7 +50,7 @@ owner ── approve / reject / undo ─────────────┘
 | `CalendarCore` | Events, times, time zones, repeats, people. Value types with no I/O |
 | `JSON` | Reads and writes JSON strictly, for agents, providers and files. Uses only `HTTPCore` |
 | `Policy` | Roles and decisions: pure functions with no I/O |
-| `AuditLog` | One record for each request and decision |
+| `AuditLog` | One record for each request and decision. Also the checks of private files, which the ledger and the login use |
 | `Changes` | Approvals, limits, undo. The only maker of an approved change |
 | `GoogleCalendar` | Google's Calendar API and sign-in |
 | `AgentInterface` | MCP tools and agent keys. It can't reach approvals |
@@ -180,6 +180,10 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **Reading tools only read.** They are stopped when the agent leaves, and up to four run at the same time. Changes get a
   way of their own that finishes what it began.
 - **Nothing is shown without a record.** If the audit log can't be written, the tools refuse.
+- **Google expands repeating events** when reading, so agents see the same dates as the owner does in Google's app.
+- **HTTPS comes from PhotonHTTP's client,** to Google's two hosts only. It has no HTTPS on Linux yet, so there the provider isn't
+  available (#0036).
+- **The login is in a file** that only PhotonCalendar's user can read. If that user is you, every program you run can read it.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open
