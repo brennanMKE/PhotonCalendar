@@ -1,0 +1,35 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  CHECK_TIMEOUT: 1500
+  CHECK_JOBS: 3
+jobs:
+  macos:
+    # The image with Xcode 27: Package.swift needs Swift tools 6.4.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: scripts/check.sh
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    timeout-minutes: 30
+    steps:
+      # libssl-dev for PhotonHTTP's TLS, the others for scripts/check.py.
+      - run: apt-get update && apt-get install -y --no-install-recommends git libssl-dev procps python3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The checkout belongs to another user than the container's.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: swift --version
+      - run: scripts/check.sh
