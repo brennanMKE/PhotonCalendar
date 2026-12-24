@@ -1,5 +1,5 @@
 package import AgentInterface
-package import HTTPCore
+import HTTPCore
 
 /// Answers the requests that are PhotonCalendar's. Without a valid key, every request gets the same 401.
 package struct CalendarService: Sendable {

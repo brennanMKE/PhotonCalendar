@@ -1,6 +1,6 @@
 // The checks and their order follow PhotonMail's Sources/PhotonMail/PhotonMail.swift at 6f7f440.
 
-package import AgentInterface
+import AgentInterface
 public import HTTPCore
 
 /// Lets agents work with a calendar, inside a PhotonHTTP server.
