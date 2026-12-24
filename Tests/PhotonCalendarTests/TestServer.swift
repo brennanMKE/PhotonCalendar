@@ -53,6 +53,7 @@ struct TestServer {
     /// What the requests below send, unless told otherwise.
     let authorization: String
     let server: Server<InMemoryListener, Chain>
+    private let service: CalendarService
 
     /// The chain's type, named so that it can be stored.
     struct Chain: HTTPHandler, ServerComponent {
@@ -68,7 +69,8 @@ struct TestServer {
         authorization = try Self.issue(tokens, to: "tester", id: "t1")
         var configuration = PhotonCalendar.Configuration()
         configuration.access = access
-        let calendar = try PhotonCalendar(configuration: configuration, service: service ?? CalendarService(tokens: tokens))
+        self.service = service ?? CalendarService(tokens: tokens)
+        let calendar = try PhotonCalendar(configuration: configuration, service: self.service)
         server = Server(listeners: [listener], protocols: [HTTP1()], handler: Chain(calendar: calendar))
     }
 
@@ -89,6 +91,8 @@ struct TestServer {
             group.addTask { try await server.run() }
             defer { group.cancelAll() }
             _ = try await server.waitUntilRunning()
+            // The calendar starts a moment after the server.
+            while !service.isOpen { await Task.yield() }
             try await body(self)
             server.requestShutdown()
             try await group.waitForAll()

@@ -14,7 +14,7 @@ import PhotonCalendar
 struct PhotonCalendarCommand {
     enum Command: Equatable {
         case version
-        case tryOut(port: UInt16)
+        case tryOut(port: UInt16, showsStrangers: Bool)
         case serve(folder: String)
         case signIn(folder: String)
         case signOut(folder: String)
@@ -39,8 +39,9 @@ struct PhotonCalendarCommand {
                 case "create-ledger": self = .createLedger(folder: arguments[1])
                 default: return nil
                 }
-            } else if arguments.count == 3, arguments[0] == "serve", arguments[1] == "--port", let port = UInt16(arguments[2]) {
-                self = .tryOut(port: port)
+            } else if arguments.count == 3 || (arguments.count == 4 && arguments[3] == "--show-strangers"), arguments[0] == "serve",
+                      arguments[1] == "--port", let port = UInt16(arguments[2]) {
+                self = .tryOut(port: port, showsStrangers: arguments.count == 4)
             } else {
                 return nil
             }
@@ -48,7 +49,9 @@ struct PhotonCalendarCommand {
     }
 
     static let usage = """
-        usage: photoncalendar serve --port <port>   try it on 127.0.0.1 with an invented calendar; 0 picks a free port
+        usage: photoncalendar serve --port <port> [--show-strangers]
+                                                    try it on 127.0.0.1 with an invented calendar; 0 picks a free port.
+                                                    --show-strangers also shows an event with instructions for agents
                photoncalendar check <folder>        explain the photoncalendar.json in that folder; changes nothing
                photoncalendar key                   make a key for an agent
                photoncalendar sign-in <folder>      sign in at Google, or at your CalDAV server
@@ -93,7 +96,7 @@ struct PhotonCalendarCommand {
 
                 {"id": "laptop", "sha256": "\(key.hash)"}
                 """)
-        case .tryOut(let port): await orExit { try await tryOut(on: listener(port)) { print($0) } }
+        case .tryOut(let port, let showsStrangers): await orExit { try await tryOut(on: listener(port), showsStrangers: showsStrangers) { print($0) } }
         case .serve(let folder):
             await orExit {
                 let account = try await Account(folder: folder, now: now)
@@ -189,9 +192,9 @@ struct PhotonCalendarCommand {
 
     /// Serves an invented calendar, and nothing else, until SIGINT or SIGTERM.
     /// - Parameter say: shows one line.
-    static func tryOut(on listener: ServerListener, say: @escaping @Sendable (String) -> Void) async throws {
+    static func tryOut(on listener: ServerListener, showsStrangers: Bool = false, say: @escaping @Sendable (String) -> Void) async throws {
         let zone = Zone(TimeZone.current.identifier) ?? .utc
-        let trial = try Trial(zone: zone) { say("audit: \($0)") }
+        let trial = try Trial(zone: zone, showsStrangers: showsStrangers) { say("audit: \($0)") }
         try await serve(trial.calendar, on: listener) { addresses in
             // The only place that shows a key. It is in no file, and useless after this run.
             say("key for this run: \(trial.key.reveal())")

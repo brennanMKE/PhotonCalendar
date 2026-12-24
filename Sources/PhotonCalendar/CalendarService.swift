@@ -45,6 +45,9 @@ package struct CalendarService: Sendable {
         server = CalendarTool.server(changes: changer != nil)
     }
 
+    /// Whether calls are taken. They aren't in the first moment, nor when the server drains.
+    var isOpen: Bool { handOff.isOpen && changes?.isOpen ?? true }
+
     /// Runs until the server drains. Requests get 503 from then on.
     func run(server: ServerHandle) async {
         await withTaskGroup(of: Void.self) { group in
@@ -69,7 +72,7 @@ package struct CalendarService: Sendable {
         switch String(request.string(of: request.path).utf8.dropFirst(prefix)) {
         case "/status":
             guard request.method == .get else { return .wrongMethod(allowed: "GET") }
-            return handOff.isOpen && changes?.isOpen ?? true ? .calendar(json: ["status": "ok"]) : .unavailable
+            return isOpen ? .calendar(json: ["status": "ok"]) : .unavailable
         case "/mcp":
             guard request.method == .post else { return .wrongMethod(allowed: "POST") }
             return try await answerMCP(request, from: agent)

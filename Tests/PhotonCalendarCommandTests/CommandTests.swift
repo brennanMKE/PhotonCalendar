@@ -347,7 +347,7 @@ private func request(_ method: HTTPMethod, port: UInt16, _ target: String, heade
 
     @Test func commandLines() {
         typealias Command = PhotonCalendarCommand.Command
-        #expect(Command(["serve", "--port", "0"]) == .tryOut(port: 0) && Command(["serve", "x"]) == .serve(folder: "x"))
+        #expect(Command(["serve", "--port", "0"]) == .tryOut(port: 0, showsStrangers: false) && Command(["serve", "--port", "0", "--show-strangers"]) == .tryOut(port: 0, showsStrangers: true) && Command(["serve", "x"]) == .serve(folder: "x"))
         #expect(Command(["stop", "x"]) == .stop(folder: "x"))
         #expect(Command(["create-ledger", "x"]) == .createLedger(folder: "x"))
         #expect(Command(["sign-in", "x"]) == .signIn(folder: "x") && Command(["sign-out", "x"]) == .signOut(folder: "x"))

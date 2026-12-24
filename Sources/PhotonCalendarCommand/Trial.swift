@@ -10,14 +10,17 @@ struct Trial {
     let calendar: PhotonCalendar
     let key: AgentToken
 
-    /// - Parameter show: gets a line for each record that would be in the audit log.
-    init(zone: Zone, show: @escaping @Sendable (String) -> Void) throws {
+    /// - Parameters:
+    ///   - showsStrangers: also shows the event from somebody unknown, which has instructions for agents in it.
+    ///   - show: gets a line for each record that would be in the audit log.
+    init(zone: Zone, showsStrangers: Bool = false, show: @escaping @Sendable (String) -> Void) throws {
         let now: @Sendable () -> Instant = { Instant(secondsSince1970: Int(Date().timeIntervalSince1970.rounded(.down))) }
         guard let today = zone.civilTime(at: now())?.date else { throw CocoaError(.featureUnsupported) }
         let agent = Agent(id: AgentID("trial"), tokenID: "trial")
-        // Everything that can be read except the private event and people whom the owner doesn't know. So both can be tried.
+        // Everything that can be read except the private event and, unless asked for, people whom the owner doesn't know.
         let role = try Role(
-            name: "trial", actions: [.availability, .read], calendars: .any, daysBack: 30, daysAhead: 365, details: Set(Detail.allCases))
+            name: "trial", actions: [.availability, .read], calendars: .any, daysBack: 30, daysAhead: 365, details: Set(Detail.allCases),
+            seesUnknownOrganizers: showsStrangers)
         let setup = CalendarSetup(
             calendars: [
                 .init(name: try CalendarName("personal"), id: InventedCalendar.personal), .init(name: try CalendarName("work"), id: InventedCalendar.work),

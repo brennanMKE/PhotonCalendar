@@ -67,7 +67,8 @@ swift run photoncalendar serve --port 8090
 ```
 
 It serves an invented calendar around today, on this computer only, and prints a key that works until it stops. It
-also prints each line that would be in the audit log. With Claude Code:
+also prints each line that would be in the audit log. With `--show-strangers`, agents also see an event of an unknown person with
+instructions for them in it, to try whether they follow those. With Claude Code:
 
 ```bash
 claude mcp add --transport http calendar http://127.0.0.1:8090/calendar/mcp --header "Authorization: Bearer <key>"
