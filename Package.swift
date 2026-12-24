@@ -74,7 +74,7 @@ let package = Package(
         tests("AgentInterface"),
         tests("PhotonCalendar", ["CalendarTestSupport", "Changes", photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("PhotonCalendarCommand", [
-            "PhotonCalendar", "GoogleCalendar", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", photon("HTTPCore"), photon("HTTP1"),
+            "PhotonCalendar", "GoogleCalendar", "AgentInterface", "CalendarCore", "CalendarTestSupport", "JSON", "Changes", "Policy", photon("HTTPCore"), photon("HTTP1"),
             photon("HTTPServer"), photon("HTTPClient"), photon("NetworkTransport"),
         ]),
         tests("CalendarTestSupport"),

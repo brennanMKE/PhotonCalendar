@@ -31,8 +31,11 @@ package final class GoogleSource: CalendarSource {
     }
     private let state = Mutex(State())
 
-    package convenience init(login: GoogleLogin, client: ProviderClient, now: @escaping @Sendable () -> Instant) {
-        self.init(login: login, connection: client, clock: ContinuousClock(), now: now)
+    /// - Parameter clock: for the pauses before Google is asked again.
+    package convenience init(
+        login: GoogleLogin, client: ProviderClient, now: @escaping @Sendable () -> Instant, clock: any Clock<Duration> = ContinuousClock()
+    ) {
+        self.init(login: login, connection: client, clock: clock, now: now)
     }
 
     init(login: GoogleLogin, connection: any ProviderConnection, clock: any Clock<Duration>, now: @escaping @Sendable () -> Instant) {

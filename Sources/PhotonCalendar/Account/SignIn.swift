@@ -9,8 +9,14 @@ package struct Account: Sendable {
     package let configuration: Configuration
     let client: ProviderClient
     let now: @Sendable () -> Instant
+    /// For pauses before Google is asked again.
+    let clock: any Clock<Duration>
 
-    init(folder: OwnFolder, configuration: Configuration, client: ProviderClient, now: @escaping @Sendable () -> Instant) {
+    init(
+        folder: OwnFolder, configuration: Configuration, client: ProviderClient, now: @escaping @Sendable () -> Instant,
+        clock: any Clock<Duration> = ContinuousClock()
+    ) {
+        self.clock = clock
         self.folder = folder
         self.configuration = configuration
         self.client = client

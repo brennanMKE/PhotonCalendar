@@ -21,9 +21,8 @@ package struct GoogleWriter: CalendarWriter {
     private let source: GoogleSource
     private let clock: any Clock<Duration>
 
-    package init(_ source: GoogleSource) { self.init(source, clock: ContinuousClock()) }
-
-    init(_ source: GoogleSource, clock: any Clock<Duration>) {
+    /// - Parameter clock: for the pauses before an event is looked up.
+    package init(_ source: GoogleSource, clock: any Clock<Duration> = ContinuousClock()) {
         self.source = source
         self.clock = clock
     }

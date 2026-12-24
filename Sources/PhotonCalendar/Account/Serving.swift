@@ -32,12 +32,12 @@ package struct Serving: Sendable {
         let roles = Dictionary(uniqueKeysWithValues: configuration.agents.map { (AgentID($0.name), $0.role) })
         let tokens = TokenRegistry()
         for key in configuration.agents.flatMap(\.keys) { try tokens.add(key) }
-        let setup = configuration.setup, source = GoogleSource(login: login, client: account.client, now: account.now)
+        let setup = configuration.setup, source = GoogleSource(login: login, client: account.client, now: account.now, clock: account.clock)
         let record: @Sendable (AuditRecord) async throws(AuditLogError) -> Void = { record async throws(AuditLogError) in try await audit.record(record) }
         let reader = CalendarReader(setup: setup, source: source, now: account.now, roles: { roles[$0] }, record: record)
         let ledger = configuration.hasChanges ? folder.ledger : nil
         self.ledger = ledger
-        let writer = GoogleWriter(source)
+        let writer = GoogleWriter(source, clock: account.clock)
         self.writer = writer
         let desk = ledger.map { ledger in
             ChangeDesk(ledger: ledger, log: audit, now: account.now) { submitter in
