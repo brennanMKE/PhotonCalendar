@@ -1,0 +1,142 @@
+// Follows PhotonMail's Sources/PhotonMail/Configuration/MailConfiguration.swift at 6f7f440.
+
+package import AgentInterface
+package import AuditLog
+package import CalendarCore
+package import GoogleCalendar
+import HTTPCore
+package import Policy
+
+/// Which agents may do what with which calendars, from the owner's file. docs/CONFIGURATION.md describes it.
+///
+/// It exists only if the whole file is right. It holds no secrets.
+package struct Configuration: Sendable, Equatable {
+    /// The only version of the file so far.
+    package static let version = 1
+
+    package struct Google: Sendable, Equatable {
+        /// The address of the login, which is also the id of its main calendar.
+        package let account: EmailAddress
+        package let appID: String
+    }
+
+    package struct Agent: Sendable, Equatable {
+        package let name: String
+        package let role: Role
+        /// Those that work. They are hashes, so they are no secret.
+        package let keys: [StoredToken]
+        /// The ids of those that don't work any more.
+        package let revokedKeys: [String]
+    }
+
+    package let google: Google
+    /// Where the owner's days begin and end.
+    package let zone: Zone
+    /// In the order of the file, as everything else.
+    package let calendars: [CalendarSetup.Entry]
+    package let known: KnownPeople
+    package let roles: [Role]
+    package let agents: [Agent]
+    /// On this computer only. 0 picks a free one.
+    package let port: UInt16
+
+    /// The account's name in the file with the logins.
+    package var loginName: String { google.account.text.untrustedValue }
+
+    package var setup: CalendarSetup { CalendarSetup(calendars: calendars, zone: zone, known: known) }
+
+    /// What the login needs so that all agents can read what their roles allow, and no more.
+    package var scopes: Set<GoogleScope> {
+        var scopes: Set<GoogleScope> = [.calendarList]
+        for agent in agents {
+            if agent.role.actions.contains(.availability) { scopes.insert(.freeBusy) }
+            if agent.role.actions.contains(.read) { scopes.insert(.readEvents) }
+        }
+        return scopes
+    }
+
+    package static func check(_ bytes: [UInt8]) -> ConfigurationCheck {
+        ByteBuffer(bytes: bytes).withReadableSpan { span in
+            var reader = ConfigurationReader()
+            let configuration = reader.read(span)
+            return ConfigurationCheck(configuration: configuration, problems: reader.problems(in: span))
+        }
+    }
+}
+
+/// Something wrong with the file, or worth a look.
+package struct ConfigurationProblem: Sendable, Equatable, CustomStringConvertible {
+    package enum Severity: String, Sendable {
+        /// The file can't be used.
+        case error
+        case warning
+    }
+
+    package let severity: Severity
+    /// Counted from 1.
+    package let line: Int
+    /// Counted from 1, in Unicode code points.
+    package let column: Int
+    /// The keys that lead there, such as `roles.helper.actions[0]`. Empty for the whole file.
+    package let path: String
+    /// Safe to show. Never has the value of a key that looks like a secret.
+    package let message: String
+
+    package var description: String {
+        "\(severity.rawValue): line \(line), column \(column)\(path.isEmpty ? "" : ", \(path)"): \(message)"
+    }
+}
+
+/// What reading the file gave.
+package struct ConfigurationCheck: Sendable, Equatable {
+    /// `nil` exactly if there is an error.
+    package let configuration: Configuration?
+    /// In the order of the file.
+    package let problems: [ConfigurationProblem]
+}
+
+/// The folder with everything that PhotonCalendar keeps: the configuration, the login and the audit log. Only its user
+/// may open it. Every call blocks.
+///
+/// It is one folder, so that the limits on changes can't be started anew by moving only a part.
+package struct OwnFolder: Sendable {
+    package static let configurationName = "photoncalendar.json"
+
+    package enum Problem: Error, Sendable, Hashable, CustomStringConvertible {
+        case noConfiguration
+        case configuration(PrivateFileError)
+
+        package var description: String {
+            switch self {
+            case .noConfiguration: "there is no \(OwnFolder.configurationName) in it"
+            case .configuration(let problem): "\(OwnFolder.configurationName) can't be used: \(problem)"
+            }
+        }
+    }
+
+    package let path: String
+    package init(_ path: String) { self.path = path }
+
+    package var logins: LoginFile { LoginFile(folder: path) }
+
+    package func check() throws(Problem) -> ConfigurationCheck {
+        let bytes: [UInt8]?
+        do { bytes = try PrivateFile(folder: path, name: Self.configurationName, limit: 1024 * 1024).read() } catch { throw .configuration(error) }
+        guard let bytes else { throw .noConfiguration }
+        return Configuration.check(bytes)
+    }
+
+    /// What `photoncalendar check` prints. It changes nothing and connects to nothing.
+    package func report() throws(Problem) -> CheckReport {
+        let check = try check()
+        guard let configuration = check.configuration else { return CheckReport(check, login: .missing) }
+        do {
+            let login = try logins.login(for: configuration.loginName)
+            // The login of another app would be refused at Google.
+            guard let login, login.app.id == configuration.google.appID else { return CheckReport(check, login: .missing) }
+            return CheckReport(check, login: .stored(login.scopes))
+        } catch {
+            return CheckReport(check, login: .problem(error))
+        }
+    }
+}

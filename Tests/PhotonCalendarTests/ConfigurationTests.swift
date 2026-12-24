@@ -1,0 +1,149 @@
+import AuditLog
+import CalendarCore
+import Foundation
+import GoogleCalendar
+import Policy
+import Testing
+
+@testable import PhotonCalendar
+
+private let example = try! String(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../docs/example-config.json"), encoding: .utf8)
+
+private func check(_ text: String) -> ConfigurationCheck { Configuration.check(Array(text.utf8)) }
+
+/// The problems of the example with one change in it.
+private func problems(replacing old: String, with new: String) throws -> [String] {
+    try #require(example.contains(old), "\(old)")
+    let check = check(example.replacing(old, with: new, maxReplacements: 1))
+    #expect((check.configuration == nil) == check.problems.contains { $0.severity == .error })
+    return check.problems.map(\.description)
+}
+
+@Suite struct ConfigurationTests {
+    @Test func theExample() throws {
+        let check = check(example), configuration = try #require(check.configuration)
+        #expect(check.problems.isEmpty)
+        #expect(configuration.calendars.map(\.name.description) == ["personal", "family"] && configuration.port == 8090)
+        #expect(configuration.agents.map(\.name) == ["scheduler", "helper"] && configuration.agents.map(\.role.name) == ["availability", "assistant"])
+        let helper = configuration.agents[1]
+        #expect(helper.keys.map(\.agent.tokenID) == ["helper-2"] && helper.revokedKeys == ["helper-1"])
+        #expect(helper.role.actions == [.availability, .read] && helper.role.details == [.guests] && helper.role.daysAhead == 90)
+        #expect(!helper.role.seesPrivateEvents && !helper.role.seesUnknownOrganizers)
+        #expect(helper.role.calendars == .only([try CalendarName("personal")]))
+        #expect(configuration.scopes == [.calendarList, .freeBusy, .readEvents])
+    }
+
+    /// The login asks for no more than the agents need, and never for changes.
+    @Test func whatTheLoginNeeds() throws {
+        let less = try #require(check(example.replacing("[\"availability\", \"read\"]", with: "[\"availability\"]").replacing("[\"guests\"]", with: "[]")).configuration)
+        #expect(less.scopes == [.calendarList, .freeBusy])
+        let all = try #require(check(example.replacing("[\"availability\", \"read\"]",
+            with: "[\"availability\", \"read\", \"propose\", \"edit\", \"invite\", \"respond\"]")).configuration)
+        #expect(!all.scopes.contains(.changeEvents))
+    }
+
+    @Test(arguments: [
+        ("\"version\": 1", "\"version\": 2", "reads version 1"),
+        ("\"port\": 8090", "\"port\": 65536", "port: must be from 0 to 65535"),
+        ("\"port\": 8090,", "", "\"port\" is missing"),
+        ("\"port\": 8090", "\"port\": 8090, \"port\": 8091", "in the object already"),
+        ("\"port\": 8090", "\"prot\": 8090", "did you mean \"port\""),
+        ("\"port\": 8090", "\"port\": 8090, \"password\": \"pssst\"", "don't belong in this file"),
+        ("America/Los_Angeles", "Mars/Olympus", "time zone"),
+        ("\"account\": \"alex@example.com\"", "\"account\": \"alex\"", "google.account: must be an address"),
+        ("\"personal\": \"alex@example.com\"", "\"personal\": \"primary\"", "that is your address"),
+        ("family-example@group.calendar.google.com", "Alex@example.com", "is the calendar \"personal\" already"),
+        ("\"sam@example.com\"", "\"sam\"", "knownPeople[0]: must be an address"),
+        ("[\"availability\", \"read\"]", "[\"availability\", \"raed\"]", "did you mean \"read\""),
+        ("[\"availability\", \"read\"]", "[\"availability\"]", "need the action read"),
+        ("[\"personal\"]", "[\"persnal\"]", "there is no calendar \"persnal\"; did you mean \"personal\""),
+        ("[\"personal\"]", "\"all\"", "must be a list of names of calendars, or \"any\""),
+        ("\"calendars\": [\"personal\"],", "", "list them, or write \"any\""),
+        ("\"daysAhead\": 90", "\"daysAhead\": 36526", "must be from 0 to 36525"),
+        ("\"daysBack\": 7,", "", "\"daysBack\" is missing"),
+        ("\"daysBack\": 7", "\"daysBack\": 7, \"privateEvents\": 1", "must be true or false"),
+        ("\"daysBack\": 7", "\"daysBack\": 7, \"changesPerHour\": 201", "must be from 0 to 200"),
+        ("\"role\": \"assistant\"", "\"role\": \"asistant\"", "did you mean \"assistant\""),
+        ("\"helper-2\"", "\"helper-1\"", "never used again"),
+        ("0003", "0002", "this key is in the file already"),
+        ("0003", "003", "64 hexadecimal digits"),
+    ]) func mistakes(old: String, new: String, message: String) throws {
+        let found = try problems(replacing: old, with: new)
+        #expect(found.contains { $0.hasPrefix("error: ") && $0.contains(message) }, "\(found)")
+        #expect(!found.joined().contains("pssst"))
+    }
+
+    @Test func placesOfMistakes() throws {
+        #expect(try problems(replacing: "\"daysAhead\": 90", with: "\"daysAhead\": -1")
+            == ["error: line 25, column 20, roles.assistant.daysAhead: must be from 0 to 36525"])
+        #expect(check("").problems.map(\.description) == ["error: line 1, column 1: the file ends too early"])
+        // Several at once.
+        #expect(check("{}").problems.count == 8)
+    }
+
+    /// A key that was put in the file by mistake is never shown again.
+    @Test func aKeyInsteadOfItsHash() throws {
+        let key = "pcal_" + String(repeating: "a", count: 64), hash = "0000000000000000000000000000000000000000000000000000000000000003"
+        for (old, new) in [(hash, key), ("helper-2", key), (hash, " " + key)] {
+            let found = try problems(replacing: old, with: new)
+            #expect(found.contains { $0.contains("isn't secret any more") } && !found.joined().contains("aaaa"))
+        }
+    }
+
+    @Test func warnings() throws {
+        #expect(try problems(replacing: "[\"personal\", \"family\"]", with: "[\"personal\"]").contains { $0.contains("no role names this calendar") })
+        #expect(try problems(replacing: "\"role\": \"assistant\"", with: "\"role\": \"availability\"").contains { $0.contains("no agent has this role") })
+        #expect(try problems(replacing: "\"id\": \"scheduler-1\"", with: "\"revoked\": true, \"id\": \"scheduler-1\"").contains { $0.contains("no key that works") })
+        #expect(try problems(replacing: "\"family\":", with: "\"Personal\": \"x@example.com\", \"family\":").contains { $0.contains("looks like \"personal\"") })
+        // The same name for Swift, but not the same bytes.
+        #expect(try problems(replacing: "\"family\":", with: "\"caf\u{E9}\": \"x@example.com\", \"cafe\u{301}\": \"y@example.com\", \"family\":")
+            .contains { $0.hasPrefix("error: ") && $0.contains("spelled with other characters") })
+    }
+
+    @Test func theReport() throws {
+        let report = CheckReport(check(example), login: .stored([.calendarList, .freeBusy, .readEvents])), text = report.text
+        #expect(report.isUsable && text.hasSuffix("0 errors, 0 warnings.\n"))
+        for line in [
+            "Agent \"helper\", with the role \"assistant\"", "    - see events, with their time, title and place", "    - see guests, their answers, and who made an event",
+            "    - add, change and remove events without guests, without asking you", "    - only the calendars \"personal\"", "    - from 7 days ago to 90 days ahead",
+            "  Keys that work: \"helper-2\".", "  You are signed in.",
+        ] {
+            #expect(text.contains(line + "\n"), "\(line)")
+        }
+        let can = try #require(text.range(of: "  Can:", range: text.range(of: "Agent \"scheduler\"")!.lowerBound..<text.endIndex))
+        let cannot = try #require(text.range(of: "  Can't:", range: can.upperBound..<text.endIndex))
+        #expect(text[can.upperBound..<cannot.lowerBound] == "\n    - see when you are busy, from all events in its calendars\n")
+    }
+
+    @Test func whatTheReportWarnsAbout() throws {
+        let risky = example.replacing("[\"availability\", \"read\"]", with: "[\"read\", \"edit\"]").replacing("[\"guests\"]", with: "[\"meetingLinks\"]")
+            .replacing("\"daysBack\": 7", with: "\"daysBack\": 7, \"unknownOrganizers\": true").replacing("[\"personal\"]", with: "\"any\"")
+        let text = CheckReport(check(risky), login: .stored([.calendarList])).text
+        for words in ["can't change events yet", "could talk it into a change", "Anybody can send you an invitation", "can join the meeting", "add to the file later",
+                      "less than the roles need", "0 errors, 6 warnings."] {
+            #expect(text.contains(words), "\(words)")
+        }
+        let more = CheckReport(check(example), login: .stored(Set(GoogleScope.allCases))).text
+        #expect(more.contains("more than the roles need: change your events"))
+    }
+
+    /// Names from the file can't change what the owner sees around them.
+    @Test func hiddenCharactersAreShown() throws {
+        let text = CheckReport(check(example.replacing("\"helper\"", with: "\"hel\\u202Eper\"")), login: .missing).text
+        #expect(text.contains("\"hel\\u202eper\"") && !text.unicodeScalars.contains("\u{202E}"))
+    }
+
+    @Test func theFolder() throws {
+        let path = FileManager.default.temporaryDirectory.path + "/own-\(UUID().uuidString)", folder = OwnFolder(path)
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        #expect(throws: OwnFolder.Problem.noConfiguration) { try folder.report() }
+        let file = path + "/" + OwnFolder.configurationName
+        #expect(FileManager.default.createFile(atPath: file, contents: Data(example.utf8), attributes: [.posixPermissions: 0o600]))
+        let report = try folder.report()
+        #expect(report.isUsable && report.text.contains("Nobody has signed in yet."))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file)
+        #expect(throws: OwnFolder.Problem.configuration(.fileNotPrivate)) { try folder.report() }
+    }
+}

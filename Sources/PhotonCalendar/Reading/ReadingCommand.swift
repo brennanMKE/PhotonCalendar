@@ -2,8 +2,8 @@ package import CalendarCore
 package import Policy
 
 /// What the owner's config says about their calendars.
-package struct CalendarSetup: Sendable {
-    package struct Entry: Sendable {
+package struct CalendarSetup: Sendable, Equatable {
+    package struct Entry: Sendable, Equatable {
         /// The owner's own name for it. Agents see only this one, because the id is often an address.
         package let name: CalendarName
         package let id: CalendarID

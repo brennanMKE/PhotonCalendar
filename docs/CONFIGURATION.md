@@ -1,0 +1,68 @@
+# Configuration
+
+PhotonCalendar keeps everything in one folder that only its user can open. You write `photoncalendar.json` there, which
+says which calendars and agents there are, and what each agent may do. [example-config.json](example-config.json) is a
+complete example.
+
+```bash
+mkdir -m 700 ~/.photoncalendar
+cp docs/example-config.json ~/.photoncalendar/photoncalendar.json
+chmod 600 ~/.photoncalendar/photoncalendar.json
+photoncalendar check ~/.photoncalendar
+```
+
+`check` explains in words what each agent can and can't do, and warns about risky roles. It changes nothing and connects
+to nothing. Its exit status is 0 if the file can be used, also with warnings, 1 if not, and 2 for a wrong command line.
+
+| File | What it is |
+|---|---|
+| `photoncalendar.json` | Yours to write. PhotonCalendar never changes it |
+| `logins` | The login to your calendar. **Whoever can read it can use your calendar** |
+| `audit.jsonl` | What agents asked for, and what was decided |
+
+If any of these or the folder can be opened by others, also through an access control list, PhotonCalendar doesn't use it.
+Move the folder only as a whole.
+
+## Rules
+
+- **An unclear file is an error.** Unknown keys, repeated keys and names that don't exist are never ignored. Each problem
+  is shown with its line and column.
+- **Every limit on what can be seen must be written,** also when there is none: `"any"`. An empty list means none.
+- **No secrets.** Keys of agents and your login don't belong in this file, only the SHA-256 of a key.
+- It is plain JSON in UTF-8: no comments, no comma after the last value, and whole numbers only.
+
+## Keys
+
+| Key | Value |
+|---|---|
+| `version` | `1` |
+| `port` | Where programs on this computer reach PhotonCalendar. 0 picks a free one. Other computers can't reach it |
+| `timeZone` | Such as `"Europe/Berlin"`. Your days begin and end there |
+| `google` | `account`: your address. `appID`: the client ID of your own app at Google |
+| `calendars` | The names that agents see, each with the calendar's id at Google. The id of your main calendar is your address |
+| `knownPeople` | Addresses. Events that other people made are hidden from agents, because anybody can send an invitation with instructions for agents in it |
+| `roles` | Roles by name |
+| `agents` | Agents by name: `role`, and `keys` |
+
+**A role** has:
+
+| Key | Value |
+|---|---|
+| `actions` | A list of `availability`, `read`, `propose`, `edit`, `invite` and `respond`. None includes another. The last four do nothing yet |
+| `calendars` | A list of names, or `"any"` |
+| `daysBack`, `daysAhead` | How far the role can see, counted from now |
+| `details` | A list of `notes`, `guests`, `meetingLinks` and `attachmentNames`. What isn't here is hidden |
+| `privateEvents` | `true`: shows what is in private events. Otherwise they are only "busy" |
+| `unknownOrganizers` | `true`: also shows events from people who aren't in `knownPeople` |
+| `changesPerHour`, `guestsPerEvent`, `guestsPerDay` | Limits on changes: 20, 10 and 20 if missing, and never more than 200, 50 and 100 |
+
+## Keys of agents
+
+```bash
+photoncalendar key
+```
+
+This prints a new key, and the entry with its hash for the agent's `keys`. Give the key to the agent now: PhotonCalendar
+keeps it nowhere and can't show it again. What a terminal has shown may stay in its history.
+
+To take a key away, add `"revoked": true` to its entry. Keep the entry, so that its id is never used again.

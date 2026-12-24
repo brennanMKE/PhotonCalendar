@@ -6,7 +6,8 @@ A calendar gateway for AI agents, written in Swift. It runs on your own computer
 Each agent gets a key of its own with a limited role, and never sees the login.
 
 **Status: early.** It can't connect to a real calendar yet, but you can try it with an invented one: see
-[docs/API.md](docs/API.md). The design and milestones are in [docs/PLAN.md](docs/PLAN.md), and the work in progress is
+[docs/API.md](docs/API.md). [docs/CONFIGURATION.md](docs/CONFIGURATION.md) describes the file with
+the roles, which `photoncalendar check` explains. The design and milestones are in [docs/PLAN.md](docs/PLAN.md), and the work in progress is
 in [issues/](issues/Issues.md).
 
 ## Goals

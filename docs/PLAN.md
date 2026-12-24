@@ -184,6 +184,9 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **HTTPS comes from PhotonHTTP's client,** to Google's two hosts only. It has no HTTPS on Linux yet, so there the provider isn't
   available (#0036).
 - **The login is in a file** that only PhotonCalendar's user can read. If that user is you, every program you run can read it.
+- **One private folder** holds the configuration, the login, the audit log and later the change ledger, so that limits can't be
+  started anew by moving only a part. It answers on its own computer only, until #0041.
+- **One Google account** for now. Each agent has one role.
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open

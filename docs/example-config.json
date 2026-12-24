@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "port": 8090,
+  "timeZone": "America/Los_Angeles",
+  "google": {
+    "account": "alex@example.com",
+    "appID": "1234567890-example.apps.googleusercontent.com"
+  },
+  "calendars": {
+    "personal": "alex@example.com",
+    "family": "family-example@group.calendar.google.com"
+  },
+  "knownPeople": ["sam@example.com"],
+  "roles": {
+    "availability": {
+      "actions": ["availability"],
+      "calendars": ["personal", "family"],
+      "daysBack": 0,
+      "daysAhead": 60
+    },
+    "assistant": {
+      "actions": ["availability", "read"],
+      "calendars": ["personal"],
+      "daysBack": 7,
+      "daysAhead": 90,
+      "details": ["guests"]
+    }
+  },
+  "agents": {
+    "scheduler": {
+      "role": "availability",
+      "keys": [{"id": "scheduler-1", "sha256": "0000000000000000000000000000000000000000000000000000000000000001"}]
+    },
+    "helper": {
+      "role": "assistant",
+      "keys": [
+        {"id": "helper-1", "sha256": "0000000000000000000000000000000000000000000000000000000000000002", "revoked": true},
+        {"id": "helper-2", "sha256": "0000000000000000000000000000000000000000000000000000000000000003"}
+      ]
+    }
+  }
+}
