@@ -43,7 +43,8 @@ package struct Series: Sendable, Hashable {
             take(time, key)
             return found.count <= limit
         }
-        for key in repeats.added where !found.contains(where: { $0.key == key }) {
+        let given = Set(found.map(\.key))
+        for key in repeats.added where !given.contains(key) {
             if let time = self.time.starting(at: key) { take(time, key) }
         }
         found.sort { $0.key < $1.key }

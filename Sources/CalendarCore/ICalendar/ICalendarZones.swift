@@ -22,7 +22,7 @@ struct ICalendarZones {
     func zone(_ name: String) throws(ICalendarError) -> Found {
         if let zone = Self.known(name) { return .zone(zone) }
         for component in components {
-            do { try work.spend(1) } catch { throw .unsupported }
+            do { try work.spend(1 + component.properties.count) } catch { throw .unsupported }
             guard try component.value("TZID") == name else { continue }
             if let place = try component.value("X-LIC-LOCATION"), let zone = Self.known(place) { return .zone(zone) }
             return .described(component)
@@ -47,7 +47,10 @@ struct ICalendarZones {
         // Each part says when its offset begins, on the clock before it.
         var latest: (start: Int, offset: Int)?, earliest: (start: Int, offset: Int)?
         let seconds = time.secondsAsUTC
-        for part in component.components where part.name == "STANDARD" || part.name == "DAYLIGHT" {
+        for part in component.components {
+            // Everything is read again for each time, whether it means something or not. A date has at least eight characters.
+            do { try work.spend(10 + part.properties.reduce(0) { $0 + 1 + $1.line.utf8.count / 8 }) } catch { throw .unsupported }
+            guard part.name == "STANDARD" || part.name == "DAYLIGHT" else { continue }
             guard case .clock(let start)? = try part.value("DTSTART").flatMap({ DateText($0) }), let before = try part.value("TZOFFSETFROM").flatMap(Self.offset),
                   let after = try part.value("TZOFFSETTO").flatMap(Self.offset)
             else { throw .malformed }
@@ -59,8 +62,6 @@ struct ICalendarZones {
             else { throw .malformed }
             var starts = [start.secondsAsUTC]
             do {
-                // Also for a part without a rule.
-                try work.spend(10)
                 let lines = part.all("RRULE").map(\.line) + part.all("RDATE").map(\.line)
                 starts += try Series(time: moment, repeats: Repeats(lines: lines, for: moment)).occurrences(in: range, daysIn: .utc, limit: 100, work: work).items
                     .map { $0.time.span(daysIn: .utc).start.secondsSince1970 }

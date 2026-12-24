@@ -47,11 +47,15 @@ package struct Repeats: Sendable, Hashable {
         guard lines.count <= Limit.dates else { throw .tooLong }
         var rule: RecurrenceRule?
         var added: Set<OccurrenceKey> = [], removed: Set<OccurrenceKey> = []
+        // Also those that are there already, because each is work.
+        var dates = 0
         for line in lines {
             guard line.utf8.count <= 64 * 1024 else { throw .tooLong }
             guard let colon = line.firstIndex(of: ":") else { throw .malformed }
             let head = line[..<colon].split(separator: ";", omittingEmptySubsequences: false)
             let value = line[line.index(after: colon)...]
+            dates += value.utf8.count { $0 == 0x2C } + 1
+            guard dates <= 2 * Limit.dates else { throw .tooLong }
             switch head.first?.uppercased() {
             case "RRULE":
                 // RFC 5545 advises against a second one, and nobody agrees on what it means.
