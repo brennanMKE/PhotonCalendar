@@ -117,6 +117,10 @@ package struct Instant: Sendable, Hashable, Comparable {
 
     package init(secondsSince1970: Int) { self.secondsSince1970 = secondsSince1970 }
 
+    /// Well within the years 1 to 9999, so that a zone or a day more or less stays in them.
+    package static let min = Instant(secondsSince1970: -62_000_000_000)
+    package static let max = Instant(secondsSince1970: 253_300_000_000)
+
     package static func < (a: Self, b: Self) -> Bool { a.secondsSince1970 < b.secondsSince1970 }
 }
 

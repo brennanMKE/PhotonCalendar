@@ -1,0 +1,121 @@
+import CalendarCore
+import Testing
+
+@testable import Policy
+
+@Suite struct ChangeTests {
+    private func decide(_ request: ChangeRequest, _ role: Role, asProposal: Bool = false, in facts: CalendarFacts? = nil) throws -> ChangeDecision {
+        try role.decide(request, asProposal: asProposal, in: facts ?? calendar(), known: KnownPeople([#require(EmailAddress("bob@example.com"))]), now: now)
+    }
+
+    /// Every action alone, with `read` where the event has to be known, on every kind of request.
+    @Test func everyActionGrantedAloneAndRefused() throws {
+        let invitation = try event(organizer: .other(bob.person), guests: [owner])
+        let requests: [(ChangeRequest, asProposal: Bool, needed: Action, approval: Bool)] = try [
+            (.add(content()), false, .edit, false), (.change(event(), to: content()), false, .edit, false), (.remove(event()), false, .edit, false),
+            (.add(content()), true, .propose, true), (.change(event(), to: content()), true, .propose, true), (.remove(event()), true, .propose, true),
+            (.add(content(guests: ["eve@example.com"])), false, .invite, true), (.add(content(guests: ["eve@example.com"])), true, .invite, true),
+            (.change(event(guests: [bob]), to: content()), false, .invite, true), (.change(event(), to: content(guests: ["eve@example.com"])), false, .invite, true),
+            (.remove(event(guests: [bob])), false, .invite, true), (.remove(event(guests: [bob])), true, .invite, true),
+            (.answer(invitation), false, .respond, true),
+        ]
+        for (request, asProposal, needed, approval) in requests {
+            for action in Action.allCases {
+                let decision = try decide(request, role([.read, action]), asProposal: asProposal)
+                if action == needed {
+                    #expect(decision == .allowed(needsApproval: approval), "\(needed) \(asProposal)")
+                } else {
+                    guard case .refused(.actionNotGranted) = decision else { Issue.record("\(action) allowed what needs \(needed)"); continue }
+                }
+            }
+            #expect(try decide(request, role(Set(Action.allCases).subtracting([needed])), asProposal: asProposal) == .refused(.actionNotGranted(needed)))
+        }
+    }
+
+    /// With every permission there is, nothing that touches a guest goes without approval.
+    @Test func guestsAlwaysNeedApproval() throws {
+        let all = try Role(name: "all", actions: Set(Action.allCases), calendars: .only([CalendarName("home")]), daysBack: 1000, daysAhead: 1000,
+                           details: Set(Detail.allCases), seesPrivateEvents: true, seesUnknownOrganizers: true, changesPerHour: 200, guestsPerEvent: 50, guestsPerDay: 100)
+        let nameless = Guest(person: Person(name: nil, address: nil)), room = Guest(person: Person(name: "Room", address: "room@example.com"), isRoom: true)
+        for guest in [bob, nameless, room] {
+            for shared in [false, true] {
+                let home = try calendar(isShared: shared)
+                #expect(try decide(.change(event(guests: [guest]), to: content()), all, in: home) == .allowed(needsApproval: true))
+                #expect(try decide(.remove(event(guests: [guest])), all, in: home) == .allowed(needsApproval: true))
+            }
+        }
+        #expect(try decide(.add(content(guests: ["eve@example.com"])), all) == .allowed(needsApproval: true))
+        #expect(try decide(.answer(event(organizer: .other(bob.person), guests: [owner])), all) == .allowed(needsApproval: true))
+        #expect(try decide(.add(content()), all) == .allowed(needsApproval: false))
+    }
+
+    @Test func changingNeedsToSeeTheEvent() throws {
+        let editor = try role([.read, .edit])
+        for (found, reason) in try [(nil, Refusal.notFound), (event(in: 40), .eventOutsideWindow), (event(visibility: .onlyOwner), .privateEvent),
+                                    (event(organizer: .unknown), .unknownOrganizer)] as [(EventDate?, Refusal)] {
+            #expect(try decide(.remove(found), editor) == .refused(reason))
+            #expect(try decide(.change(found, to: content()), editor) == .refused(reason))
+            #expect(reason.answer(for: editor) == .notFound)
+        }
+        #expect(try decide(.remove(event()), role([.edit])) == .refused(.actionNotGranted(.read)))
+        #expect(try decide(.add(content()), role([.edit])) == .allowed(needsApproval: false))
+    }
+
+    @Test func eventsOfOthers() throws {
+        let all = try role(Set(Action.allCases)), invitation = try event(organizer: .other(bob.person), guests: [owner])
+        #expect(try decide(.remove(invitation), all) == .refused(.notOrganizer))
+        #expect(try decide(.change(invitation, to: content()), all) == .refused(.notOrganizer))
+        #expect(try decide(.answer(event()), all) == .refused(.notInvited))
+        #expect(try decide(.answer(event(organizer: .other(bob.person))), all) == .refused(.notInvited))
+    }
+
+    @Test func sharedAndReadOnlyCalendars() throws {
+        let shared = try calendar(isShared: true), closed = try calendar(isWritable: false)
+        let anywhere = try role([.edit, .propose]), named = try role([.edit], .only([CalendarName("home")])), elsewhere = try role([.edit], .only([CalendarName("work")]))
+        #expect(try decide(.add(content()), anywhere, in: shared) == .refused(.sharedCalendar))
+        #expect(try decide(.add(content()), anywhere, asProposal: true, in: shared) == .allowed(needsApproval: true))
+        #expect(try decide(.add(content()), named, in: shared) == .allowed(needsApproval: false))
+        #expect(try decide(.add(content()), named, in: closed) == .refused(.calendarNotWritable))
+        #expect(try decide(.add(content()), elsewhere) == .refused(.calendarNotAllowed))
+    }
+
+    @Test func limits() throws {
+        let host = try role([.edit, .invite, .propose])
+        #expect(try decide(.add(content(guests: ["a@example.com", "b@example.com", "c@example.com"])), host) == .refused(.tooManyGuests(limit: 2)))
+        for new in try [content(in: 40), content(in: -20), content(in: 1, length: 86_400 * 100)] {
+            #expect(try decide(.add(new), host) == .refused(.timeOutsideWindow))
+            #expect(try decide(.add(new), host, asProposal: true) == .refused(.timeOutsideWindow))
+        }
+        // Without approval, no date may be outside.
+        #expect(try decide(.add(content(repeats: "FREQ=DAILY;COUNT=20")), host) == .allowed(needsApproval: false))
+        for rule in ["FREQ=DAILY;COUNT=50", "FREQ=DAILY", "FREQ=YEARLY", "FREQ=YEARLY;INTERVAL=1000", "FREQ=DAILY;COUNT=999999999"] {
+            #expect(try decide(.add(content(repeats: rule)), host) == .refused(.timeOutsideWindow))
+            #expect(try decide(.add(content(repeats: rule)), host, asProposal: true) == .allowed(needsApproval: true))
+        }
+    }
+
+    @Test func eventsThatWereNotReadCompletely() throws {
+        let editor = try role([.read, .edit]), long = try event(title: String(repeating: "x", count: 5000)), odd = try event(repetition: .unreadable(.unsupported))
+        for found in [long, odd] {
+            #expect(try decide(.change(found, to: content()), editor) == .refused(.eventNotComplete))
+            #expect(try decide(.remove(found), editor) == .allowed(needsApproval: false))
+        }
+    }
+}
+
+@Suite struct RoleTests {
+    private func make(_ actions: Set<Action> = [.read], name: String = "a", back: Int = 1, details: Set<Detail> = [], changes: Int = 1, guests: Int = 1) throws -> Role {
+        try Role(name: name, actions: actions, calendars: .any, daysBack: back, daysAhead: 1, details: details, changesPerHour: changes, guestsPerEvent: guests)
+    }
+
+    @Test func rolesThatCannotBeMade() throws {
+        #expect(throws: RoleError.empty(.role)) { try make(name: "") }
+        #expect(throws: RoleError.controlCharacter(.role)) { try make(name: "a\n") }
+        #expect(throws: RoleError.outOfRange(.daysBack, limit: 36_525)) { try make(back: -1) }
+        #expect(throws: RoleError.outOfRange(.changesPerHour, limit: 200)) { try make(changes: 201) }
+        #expect(throws: RoleError.outOfRange(.guestsPerEvent, limit: 50)) { try make(guests: 51) }
+        #expect(throws: RoleError.detailsWithoutRead) { try make([.availability], details: [.notes]) }
+        #expect(throws: RoleError.respondWithoutRead) { try make([.respond]) }
+        #expect(throws: RoleError.empty(.calendar)) { try CalendarName("") }
+    }
+}

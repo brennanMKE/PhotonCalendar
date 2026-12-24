@@ -24,7 +24,7 @@ package struct EventText: Sendable, Equatable {
     /// Has characters that can't be seen or that change the direction of the text around them. They can
     /// make the owner see something else than what an agent wrote or reads.
     package let hasHiddenCharacters: Bool
-    private let lines: Lines
+    let lines: Lines
 
     /// - Parameters:
     ///   - limit: most bytes of UTF-8.

@@ -5,6 +5,12 @@ package struct EventDate: Sendable, Equatable {
     package let time: EventTime
     /// Nil if the event doesn't repeat.
     package let key: OccurrenceKey?
+
+    package init(event: Event, time: EventTime, key: OccurrenceKey?) {
+        self.event = event
+        self.time = time
+        self.key = key
+    }
 }
 
 /// The dates of several events within a range.
