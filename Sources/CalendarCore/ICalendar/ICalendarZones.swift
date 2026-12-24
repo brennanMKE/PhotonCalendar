@@ -163,6 +163,9 @@ struct ICalendarZones {
 
     /// From Unicode's CLDR, `windowsZones.xml`, for the world as a whole.
     private static let windowsNames: [String: String] = [
+        // New in 2026.
+        "Alberta Standard Time": "America/Edmonton", "British Columbia Standard Time": "America/Vancouver", "Manitoba Standard Time": "America/Winnipeg",
+        "Yukon Standard Time": "America/Whitehorse",
         "Dateline Standard Time": "Etc/GMT+12", "UTC-11": "Etc/GMT+11", "Aleutian Standard Time": "America/Adak", "Hawaiian Standard Time": "Pacific/Honolulu",
         "Marquesas Standard Time": "Pacific/Marquesas", "Alaskan Standard Time": "America/Anchorage", "UTC-09": "Etc/GMT+9",
         "Pacific Standard Time (Mexico)": "America/Tijuana", "UTC-08": "Etc/GMT+8", "Pacific Standard Time": "America/Los_Angeles",
