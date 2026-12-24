@@ -56,6 +56,22 @@ Move the folder only as a whole.
 | `unknownOrganizers` | `true`: also shows events from people who aren't in `knownPeople` |
 | `changesPerHour`, `guestsPerEvent`, `guestsPerDay` | Limits on changes: 20, 10 and 20 if missing, and never more than 200, 50 and 100 |
 
+## Signing in
+
+**Not tried with the real Google yet** (#0010).
+
+```bash
+photoncalendar sign-in ~/.photoncalendar
+photoncalendar serve ~/.photoncalendar
+```
+
+- `sign-in` asks for your app's client secret, and shows the address of Google's page to open in a browser on the same
+  computer. It asks Google only for what the roles need, as `check` says it, and never for permission to change events yet.
+- The login must be for the `account` in the file. Any other is ended at once.
+- After you change what a role may do, `serve` says if you have to sign in again.
+- `sign-out` ends the login at Google and removes it from the folder.
+- `serve` reads the file when it starts. Restart it after a change, also after revoking a key.
+
 ## Keys of agents
 
 ```bash

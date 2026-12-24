@@ -110,6 +110,14 @@ package final class AuditLog: Sendable {
         try result.get()
     }
 
+    /// Returns if a record could be written now: the folder and the file are there and private.
+    package func check() async throws(AuditLogError) {
+        let result = await withCheckedContinuation { continuation in
+            if !entries.trySend(Entry(line: [], mustReachDisk: false, continuation: continuation)) { continuation.resume(returning: .failure(.notAccepted)) }
+        }
+        try result.get()
+    }
+
     /// Writes records until the task is cancelled, and then those still waiting. Call it once.
     ///
     /// Stop everything that records before stopping this.

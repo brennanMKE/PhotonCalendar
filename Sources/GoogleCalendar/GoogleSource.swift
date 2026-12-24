@@ -56,6 +56,13 @@ package final class GoogleSource: CalendarSource {
         return list.map(\.0)
     }
 
+    /// Whose login it is.
+    package func account() async throws(SourceError) -> EmailAddress {
+        _ = try await calendars()
+        guard let owner = state.withLock({ $0.owner }) else { throw .unreadable }
+        return owner
+    }
+
     package func events(in calendar: CalendarID, overlapping range: TimeSpan) async throws(SourceError) -> EventList {
         guard let start = InternetTime.text(range.start, in: .utc), let end = InternetTime.text(range.end, in: .utc) else { throw .refused }
         let reader = try await reader(for: calendar)

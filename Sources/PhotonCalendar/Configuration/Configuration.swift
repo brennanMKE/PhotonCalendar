@@ -55,6 +55,12 @@ package struct Configuration: Sendable, Equatable {
         return scopes
     }
 
+    /// The stored login, if it was made with the app in the file.
+    package func login(in folder: OwnFolder) throws(LoginFileError) -> GoogleLogin? {
+        guard let login = try folder.logins.login(for: loginName), login.app.id == google.appID else { return nil }
+        return login
+    }
+
     package static func check(_ bytes: [UInt8]) -> ConfigurationCheck {
         ByteBuffer(bytes: bytes).withReadableSpan { span in
             var reader = ConfigurationReader()
@@ -131,10 +137,7 @@ package struct OwnFolder: Sendable {
         let check = try check()
         guard let configuration = check.configuration else { return CheckReport(check, login: .missing) }
         do {
-            let login = try logins.login(for: configuration.loginName)
-            // The login of another app would be refused at Google.
-            guard let login, login.app.id == configuration.google.appID else { return CheckReport(check, login: .missing) }
-            return CheckReport(check, login: .stored(login.scopes))
+            return CheckReport(check, login: try configuration.login(in: self).map { .stored($0.scopes) } ?? .missing)
         } catch {
             return CheckReport(check, login: .problem(error))
         }

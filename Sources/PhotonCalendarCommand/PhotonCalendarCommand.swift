@@ -14,7 +14,10 @@ import PhotonCalendar
 struct PhotonCalendarCommand {
     enum Command: Equatable {
         case version
-        case serve(port: UInt16)
+        case tryOut(port: UInt16)
+        case serve(folder: String)
+        case signIn(folder: String)
+        case signOut(folder: String)
         case check(folder: String)
         case key
 
@@ -24,10 +27,16 @@ struct PhotonCalendarCommand {
                 self = .version
             } else if arguments == ["key"] {
                 self = .key
-            } else if arguments.count == 2, arguments[0] == "check", !arguments[1].hasPrefix("-") {
-                self = .check(folder: arguments[1])
+            } else if arguments.count == 2, !arguments[1].isEmpty, !arguments[1].hasPrefix("-") {
+                switch arguments[0] {
+                case "check": self = .check(folder: arguments[1])
+                case "serve": self = .serve(folder: arguments[1])
+                case "sign-in": self = .signIn(folder: arguments[1])
+                case "sign-out": self = .signOut(folder: arguments[1])
+                default: return nil
+                }
             } else if arguments.count == 3, arguments[0] == "serve", arguments[1] == "--port", let port = UInt16(arguments[2]) {
-                self = .serve(port: port)
+                self = .tryOut(port: port)
             } else {
                 return nil
             }
@@ -38,10 +47,14 @@ struct PhotonCalendarCommand {
         usage: photoncalendar serve --port <port>   try it on 127.0.0.1 with an invented calendar; 0 picks a free port
                photoncalendar check <folder>        explain the photoncalendar.json in that folder; changes nothing
                photoncalendar key                   make a key for an agent
+               photoncalendar sign-in <folder>      sign in at Google
+               photoncalendar sign-out <folder>     end the login at Google
+               photoncalendar serve <folder>        let agents use the calendar at Google
                photoncalendar --version
 
-        serve prints a key that works until it stops. Send it with every request: Authorization: Bearer <key>
-        There is no real calendar yet. See docs/CONFIGURATION.md and docs/PLAN.md.
+        With an invented calendar, serve prints a key that works until it stops.
+        Agents send their key with every request: Authorization: Bearer <key>
+        See docs/CONFIGURATION.md. It can only read calendars so far.
         """
 
     static func main() async {
@@ -73,13 +86,75 @@ struct PhotonCalendarCommand {
 
                 {"id": "laptop", "sha256": "\(key.hash)"}
                 """)
-        case .serve(let port):
-            do {
-                try await tryOut(on: .byteStream(try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: port)))) { print($0) }
-            } catch {
-                FileHandle.standardError.write(Data("photoncalendar: \(error)\n".utf8))
-                exit(1)
+        case .tryOut(let port): await orExit { try await tryOut(on: listener(port)) { print($0) } }
+        case .serve(let folder):
+            await orExit {
+                let account = try await Account(folder: folder, now: now)
+                let serving = try await Serving(account) { complain($0) }
+                try await serving.whileRecording {
+                    try await serve(serving.calendar, on: listener(account.configuration.port)) { addresses in
+                        for address in addresses { print("listening on \(address), for MCP at /calendar/mcp") }
+                    }
+                }
+                await account.close()
             }
+        case .signIn(let folder):
+            await orExit {
+                let account = try await Account(folder: folder, now: now)
+                guard let secret = await blocking({ SecretPrompt.ask("Client secret of your app at Google (it isn't shown):") }) else {
+                    throw CommandProblem("There was no client secret.")
+                }
+                try await signIn(to: account, secret: secret) { page in
+                    print("Open this page in a browser on this computer, and sign in:\n\n\(page)\n")
+                }
+                print("You are signed in. Start it with: photoncalendar serve <folder>")
+            }
+        case .signOut(let folder):
+            await orExit {
+                try await Account(folder: folder, now: now).signOut()
+                print("The login has ended.")
+            }
+        }
+    }
+
+    /// Shows Google's page, waits until the browser comes back, and stores the login.
+    /// - Parameters:
+    ///   - patience: how long the owner has for Google's page.
+    ///   - show: gets the address of the page.
+    static func signIn(
+        to account: Account, secret: String, patience: Duration = .seconds(600), show: @escaping @Sendable (String) -> Void
+    ) async throws {
+        let attempt = try SignInAttempt(account, secret: secret)
+        let server = Server(listeners: [try listener(0)], protocols: [HTTP1()], handler: attempt)
+        let answer = try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await server.run() }
+            group.addTask {
+                try await Task.sleep(for: patience)
+                attempt.giveUp()
+            }
+            defer { group.cancelAll() }
+            guard let port = try await server.waitUntilRunning().first?.port else { throw CommandProblem("No port is free on 127.0.0.1.") }
+            show(attempt.start(port: port))
+            let answer = try await attempt.answer()
+            // So that the browser gets its page.
+            await server.shutdown()
+            return answer
+        }
+        try await answer.store()
+    }
+
+    private static let now: @Sendable () -> Instant = { Instant(secondsSince1970: Int(Date().timeIntervalSince1970.rounded(.down))) }
+
+    private static func listener(_ port: UInt16) throws -> ServerListener {
+        .byteStream(try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: port)))
+    }
+
+    private static func complain(_ words: String) { FileHandle.standardError.write(Data("photoncalendar: \(words)\n".utf8)) }
+
+    private static func orExit(_ body: @Sendable () async throws -> Void) async {
+        do { try await body() } catch {
+            complain("\(error)")
+            exit(1)
         }
     }
 
@@ -88,8 +163,18 @@ struct PhotonCalendarCommand {
     static func tryOut(on listener: ServerListener, say: @escaping @Sendable (String) -> Void) async throws {
         let zone = Zone(TimeZone.current.identifier) ?? .utc
         let trial = try Trial(zone: zone) { say("audit: \($0)") }
+        try await serve(trial.calendar, on: listener) { addresses in
+            // The only place that shows a key. It is in no file, and useless after this run.
+            say("key for this run: \(trial.key.reveal())")
+            for address in addresses { say("listening on \(address), for MCP at /calendar/mcp") }
+        }
+    }
+
+    /// Answers until SIGINT or SIGTERM.
+    /// - Parameter started: gets the addresses.
+    static func serve(_ calendar: PhotonCalendar, on listener: ServerListener, started: @escaping @Sendable ([TransportAddress]) -> Void) async throws {
         let server = Server(listeners: [listener], protocols: [HTTP1()]) {
-            trial.calendar
+            calendar
             NotFoundHandler()
         }
         let signals = try StopSignals()
@@ -99,12 +184,10 @@ struct PhotonCalendarCommand {
                 try await server.run()
             }
             group.addTask { if await signals.wait() != nil { server.requestShutdown() } }
-            group.addTask { [key = trial.key] in
+            group.addTask {
                 // If the server can't start, `run` throws the reason.
                 guard let addresses = try? await server.waitUntilRunning() else { return }
-                // The only place that shows a key. It is in no file, and useless after this run.
-                say("key for this run: \(key.reveal())")
-                for address in addresses { say("listening on \(address), for MCP at /calendar/mcp") }
+                started(addresses)
             }
             try await group.waitForAll()
         }
