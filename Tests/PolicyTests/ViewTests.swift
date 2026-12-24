@@ -67,6 +67,14 @@ import Testing
         #expect(try see(event(organizer: .other(Person(name: "Bob", address: nil))), role([.read]), known: [address]) == .failure(.unknownOrganizer))
     }
 
+    /// At Google, whoever sends an invitation can also say that the owner accepted it. So that proves nothing.
+    @Test func anAnswerDoesNotMakeSomebodyKnown() throws {
+        for answer in [Guest.Answer.accepted, .tentative] {
+            let invited = Guest(person: owner.person, answer: answer, isOwner: true)
+            #expect(try see(event(organizer: .other(Person(name: "Bob", address: "eve@example.com")), guests: [invited]), role([.read])) == .failure(.unknownOrganizer))
+        }
+    }
+
     @Test func ranges() throws {
         func span(_ from: Int, _ to: Int) throws -> TimeSpan {
             try #require(TimeSpan(from: Instant(secondsSince1970: now.secondsSince1970 + from * 86_400), to: Instant(secondsSince1970: now.secondsSince1970 + to * 86_400)))

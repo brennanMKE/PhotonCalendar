@@ -10,7 +10,7 @@ package struct InventedCalendar: Sendable {
     package static let family = CalendarID("family@example.com")!
 
     package static let owner = "alex@example.com"
-    /// Colleagues whose invitations Alex accepted before.
+    /// Colleagues whose invitations agents may see.
     package static let known: Set<EmailAddress> = [EmailAddress("robin@example.com")!, EmailAddress("sam@example.com")!]
 
     package static let entries = [

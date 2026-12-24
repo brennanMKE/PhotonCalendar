@@ -41,7 +41,7 @@ Move the folder only as a whole.
 | `timeZone` | Such as `"Europe/Berlin"`. Your days begin and end there |
 | `google` | `account`: your address. `appID`: the client ID of your own app at Google |
 | `calendars` | The names that agents see, each with the calendar's id at Google. The id of your main calendar is your address |
-| `knownPeople` | Addresses. Events that other people made are hidden from agents, because anybody can send an invitation with instructions for agents in it |
+| `knownPeople` | Addresses. Events that other people made are hidden from agents, because anybody can send an invitation with instructions for agents in it. That you accepted an invitation doesn't put its sender here |
 | `roles` | Roles by name |
 | `agents` | Agents by name: `role`, and `keys` |
 

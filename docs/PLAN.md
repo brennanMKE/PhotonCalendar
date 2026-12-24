@@ -203,14 +203,15 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **Guests of single dates of a series are part of what the owner approves.** Google doesn't give the series a new version when a date gets
   guests, so PhotonCalendar looks at the dates again right before a change.
 - **An invitation is answered with a role that has `respond`,** for one date or for all, and always with the owner's approval.
+- **Only the owner's list says who is known.** The plan was to add people whose invitations the owner accepted before. But at Google
+  the sender of an invitation can set the answers of guests, also "accepted", so an answer in the calendar proves nothing
+  ([responseStatus](https://developers.google.com/workspace/calendar/api/v3/reference/events)).
 - **Agents see the owner's names for calendars,** never the ids, because an id is often an address.
 
 ### Open
 
 1. **Which provider first?** The plan assumes Google. If the owner's calendar is on iCloud, CalDAV comes first.
 2. **Agents outside the home.** A relay the user hosts, or assistants such as Muse and Dots too?
-3. **Which organizers count as known?** Suggested: the owner's own list of people, and people whose invitations the owner
-   accepted before.
 
 ## 11. Standards
 
