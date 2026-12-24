@@ -312,11 +312,11 @@ Milestones and their goals are defined in `docs/PLAN.md` section 9. Work them in
 |---|---|---|---|
 | M0 | Foundations | #0001–#0004 | Repeating events are right across changes to and from summer time |
 | M1 | Trial calendar | #0005–#0009, #0011–#0013 | Every action is tested granted and refused, and an agent in Agora has used it |
-| M2 | Google, reading | #0010, #0014–#0021 | A test proves that no request can change a calendar |
+| M2 | Google, reading | #0010, #0014–#0021, #0040 | A test proves that no request can change a calendar |
 | M3 | Your own events | #0022–#0028 | Propose, add, move, remove and undo work within limits |
 | M4 | Other people | #0029–#0032 | No test reaches a guest without an approval of the exact event |
 | M5 | CalDAV | #0033–#0035 | The tests of M4 pass for CalDAV too |
-| M6 | Release | #0036–#0039 | Linux, packages and an install guide are ready |
+| M6 | Release | #0036–#0039, #0041 | Linux, packages and an install guide are ready |
 
 To list one milestone's issues:
 
