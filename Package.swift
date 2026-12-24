@@ -1,0 +1,68 @@
+// swift-tools-version: 6.4
+// Targets follow docs/PLAN.md section 3. The edges between them are part of the security design:
+// change the plan before changing them.
+
+import PackageDescription
+
+let swiftSettings: [SwiftSetting] = [
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("ExistentialAny"),
+]
+
+func photon(_ product: String) -> Target.Dependency {
+    .product(name: product, package: "PhotonHTTP")
+}
+
+func library(_ name: String, _ dependencies: [Target.Dependency] = []) -> Target {
+    .target(name: name, dependencies: dependencies, swiftSettings: swiftSettings)
+}
+
+func tests(_ name: String, _ dependencies: [Target.Dependency] = []) -> Target {
+    .testTarget(name: "\(name)Tests", dependencies: [.target(name: name)] + dependencies, swiftSettings: swiftSettings)
+}
+
+let package = Package(
+    name: "PhotonCalendar",
+    platforms: [.macOS(.v15)],
+    products: [
+        .library(name: "PhotonCalendar", targets: ["PhotonCalendar"]),
+        .executable(name: "photoncalendar", targets: ["PhotonCalendarCommand"]),
+    ],
+    traits: [
+        .trait(name: "OpenSSL", description: "TLS on Linux with the OpenSSL of the system. Off for static builds. Does nothing on macOS."),
+        .default(enabledTraits: ["OpenSSL"]),
+    ],
+    dependencies: [
+        // HTTP/1.1 only.
+        .package(url: "https://github.com/brennanMKE/PhotonHTTP.git", exact: "0.1.2", traits: [
+            .trait(name: "OpenSSL", condition: .when(traits: ["OpenSSL"])),
+        ]),
+    ],
+    targets: [
+        library("CalendarCore"),
+        library("Policy", ["CalendarCore"]),
+        library("AuditLog", ["CalendarCore"]),
+        library("Changes", ["CalendarCore", "Policy", "AuditLog"]),
+        // Imports Changes, never the reverse: Changes alone can create an approved change.
+        library("GoogleCalendar", ["CalendarCore", "Changes"]),
+        // No Changes and no provider here, so agent code can't reach approvals or a calendar.
+        library("AgentInterface", ["CalendarCore", "Policy", photon("HTTPCore")]),
+        // The only target that connects the parts.
+        library("PhotonCalendar", [
+            "CalendarCore", "Policy", "AuditLog", "Changes", "GoogleCalendar", "AgentInterface", photon("HTTPCore"),
+        ]),
+        // Not named "photoncalendar": it would collide with PhotonCalendar on a case-insensitive disk.
+        .executableTarget(name: "PhotonCalendarCommand", dependencies: ["PhotonCalendar"], swiftSettings: swiftSettings),
+        library("CalendarTestSupport", ["CalendarCore"]),
+
+        tests("CalendarCore"),
+        tests("Policy"),
+        tests("AuditLog"),
+        tests("Changes"),
+        tests("GoogleCalendar"),
+        tests("AgentInterface"),
+        tests("PhotonCalendar", [photon("HTTPCore")]),
+        tests("CalendarTestSupport"),
+    ],
+    swiftLanguageModes: [.v6]
+)
