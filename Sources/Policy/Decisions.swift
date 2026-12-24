@@ -57,14 +57,14 @@ extension Role {
     ///
     /// All events count, also those that the role can't see.
     /// - Returns: the part of `range` that the role can see.
-    package func decideAvailability(of names: [CalendarName], in range: Span, now: Instant) -> Result<Span, Refusal> {
+    package func decideAvailability(of names: [CalendarName], in range: TimeSpan, now: Instant) -> Result<TimeSpan, Refusal> {
         decideRange(.availability, names, range, now)
     }
 
     /// Whether the role may list the events of these calendars. The results must still go through
     /// ``view(of:in:known:now:)``, before anything is counted or cut off at a limit.
     /// - Returns: the part of `range` that the role can see.
-    package func decideList(of names: [CalendarName], in range: Span, now: Instant) -> Result<Span, Refusal> {
+    package func decideList(of names: [CalendarName], in range: TimeSpan, now: Instant) -> Result<TimeSpan, Refusal> {
         decideRange(.read, names, range, now)
     }
 
@@ -141,12 +141,12 @@ extension Role {
         }
     }
 
-    private func decideRange(_ action: Action, _ names: [CalendarName], _ range: Span, _ now: Instant) -> Result<Span, Refusal> {
+    private func decideRange(_ action: Action, _ names: [CalendarName], _ range: TimeSpan, _ now: Instant) -> Result<TimeSpan, Refusal> {
         do throws(Refusal) {
             try require(action)
             guard names.allSatisfy(allows) else { throw .calendarNotAllowed }
             let window = window(now: now)
-            guard let part = Span(from: max(range.start, window.start), to: min(range.end, window.end)), part.start < part.end
+            guard let part = TimeSpan(from: max(range.start, window.start), to: min(range.end, window.end)), part.start < part.end
             else { throw .timeOutsideWindow }
             return .success(part)
         } catch {
@@ -166,10 +166,10 @@ extension Role {
 
     /// Whole days count from their earliest start to their latest end on Earth, because the owner's zone isn't
     /// known here.
-    private static func overlaps(_ time: EventTime, _ window: Span) -> Bool {
+    private static func overlaps(_ time: EventTime, _ window: TimeSpan) -> Bool {
         let span = time.span(daysIn: .utc)
         guard time.isAllDay else { return span.overlaps(window) }
-        return Span(from: Instant(secondsSince1970: span.start.secondsSince1970 - 14 * 3600),
+        return TimeSpan(from: Instant(secondsSince1970: span.start.secondsSince1970 - 14 * 3600),
                     to: Instant(secondsSince1970: span.end.secondsSince1970 + 12 * 3600))!.overlaps(window)
     }
 
@@ -184,8 +184,8 @@ extension Role {
         else { return false }
         guard allDates, let repeats = content.repeats else { return true }
         let series = Series(time: content.time, repeats: repeats)
-        let later = Span(from: Instant(secondsSince1970: window.end.secondsSince1970 + day), to: .max)!
-        let earlier = Span(from: .min, to: Instant(secondsSince1970: window.start.secondsSince1970 - day))!
+        let later = TimeSpan(from: Instant(secondsSince1970: window.end.secondsSince1970 + day), to: .max)!
+        let earlier = TimeSpan(from: .min, to: Instant(secondsSince1970: window.start.secondsSince1970 - day))!
         do throws(RepeatError) {
             for range in [later, earlier] {
                 guard try series.occurrences(in: range, daysIn: .utc, limit: 1).items.isEmpty else { return false }

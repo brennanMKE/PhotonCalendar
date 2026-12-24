@@ -21,8 +21,8 @@ private func timed(_ day: String, _ clock: String, in name: String = "Europe/Ber
     return try #require(EventTime.timed(start: start, end: end))
 }
 
-private func years(_ from: Int, _ to: Int) throws -> Span {
-    try #require(Span(from: allDay("\(from)-01-01").span(daysIn: .utc).start, to: allDay("\(to)-01-01").span(daysIn: .utc).start))
+private func years(_ from: Int, _ to: Int) throws -> TimeSpan {
+    try #require(TimeSpan(from: allDay("\(from)-01-01").span(daysIn: .utc).start, to: allDay("\(to)-01-01").span(daysIn: .utc).start))
 }
 
 private func series(_ time: EventTime, _ lines: String...) throws -> Series {
@@ -30,7 +30,7 @@ private func series(_ time: EventTime, _ lines: String...) throws -> Series {
 }
 
 /// The starts, as `2027-03-28` or `2027-03-28T09:30:00`.
-private func starts(_ series: Series, _ range: Span, limit: Int = 100) throws -> [String] {
+private func starts(_ series: Series, _ range: TimeSpan, limit: Int = 100) throws -> [String] {
     try series.occurrences(in: range, daysIn: .utc, limit: limit).items.map {
         switch $0.time.kind {
         case .allDay(let start, _): start.description
@@ -53,7 +53,7 @@ private func starts(_ series: Series, _ range: Span, limit: Int = 100) throws ->
             #expect(try starts(series, range, limit: 12) == expected, "\(line)")
             // Starting to look later gives the same dates.
             if expected.count > 3 {
-                let later = try #require(Span(from: allDay(expected[2]).span(daysIn: .utc).start, to: range.end))
+                let later = try #require(TimeSpan(from: allDay(expected[2]).span(daysIn: .utc).start, to: range.end))
                 #expect(try starts(series, later, limit: 10) == Array(expected.dropFirst(2)), "\(line)")
             }
             // Reading what is written gives the same rule.
@@ -136,7 +136,7 @@ private func starts(_ series: Series, _ range: Span, limit: Int = 100) throws ->
         #expect(try starts(weekly, years(2029, 2030)) == ["2029-09-21", "2029-09-26", "2029-10-03"])
         // The last working day of the year isn't known before the year is over.
         let yearly = try series(allDay("2027-12-31"), "RRULE:FREQ=YEARLY;BYMONTH=6,12;BYDAY=FR;BYSETPOS=-1")
-        let toOctober = try #require(Span(from: allDay("2028-01-01").span(daysIn: .utc).start, to: allDay("2028-10-01").span(daysIn: .utc).start))
+        let toOctober = try #require(TimeSpan(from: allDay("2028-01-01").span(daysIn: .utc).start, to: allDay("2028-10-01").span(daysIn: .utc).start))
         #expect(try starts(yearly, toOctober) == [])
     }
 
@@ -155,7 +155,7 @@ private func starts(_ series: Series, _ range: Span, limit: Int = 100) throws ->
 
     @Test func datesThatReachIntoTheRange() throws {
         let long = try series(allDay("2027-01-01", days: 10), "RRULE:FREQ=MONTHLY")
-        let range = try #require(Span(from: allDay("2027-03-10").span(daysIn: .utc).start, to: allDay("2027-04-01").span(daysIn: .utc).start))
+        let range = try #require(TimeSpan(from: allDay("2027-03-10").span(daysIn: .utc).start, to: allDay("2027-04-01").span(daysIn: .utc).start))
         #expect(try starts(long, range) == ["2027-03-01"])
     }
 

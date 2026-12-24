@@ -59,10 +59,10 @@ package struct EventTime: Sendable, Hashable {
 
     /// The moments from start to end.
     /// - Parameter zone: where the days of an all-day event begin and end. It changes nothing else.
-    package func span(daysIn zone: Zone) -> Span {
+    package func span(daysIn zone: Zone) -> TimeSpan {
         switch kind {
-        case .timed(let start, let end): Span(start: start.instant, end: end.instant)
-        case .allDay(let start, let end): Span(start: Self.firstMoment(of: start, in: zone), end: Self.firstMoment(of: end, in: zone))
+        case .timed(let start, let end): TimeSpan(start: start.instant, end: end.instant)
+        case .allDay(let start, let end): TimeSpan(start: Self.firstMoment(of: start, in: zone), end: Self.firstMoment(of: end, in: zone))
         }
     }
 
@@ -72,7 +72,7 @@ package struct EventTime: Sendable, Hashable {
 }
 
 /// From `start` up to, but not including, `end`.
-package struct Span: Sendable, Hashable {
+package struct TimeSpan: Sendable, Hashable {
     package let start: Instant
     package let end: Instant
 
@@ -90,7 +90,7 @@ package struct Span: Sendable, Hashable {
     }
 
     /// Whether they share a moment. A span without length counts as the moment at which it starts.
-    package func overlaps(_ other: Span) -> Bool {
+    package func overlaps(_ other: TimeSpan) -> Bool {
         if start == other.start { return true }
         return start < other.end && other.start < end
     }

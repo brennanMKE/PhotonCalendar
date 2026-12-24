@@ -68,8 +68,8 @@ import Testing
     }
 
     @Test func ranges() throws {
-        func span(_ from: Int, _ to: Int) throws -> Span {
-            try #require(Span(from: Instant(secondsSince1970: now.secondsSince1970 + from * 86_400), to: Instant(secondsSince1970: now.secondsSince1970 + to * 86_400)))
+        func span(_ from: Int, _ to: Int) throws -> TimeSpan {
+            try #require(TimeSpan(from: Instant(secondsSince1970: now.secondsSince1970 + from * 86_400), to: Instant(secondsSince1970: now.secondsSince1970 + to * 86_400)))
         }
         let home = try CalendarName("home"), work = try CalendarName("work")
         let reader = try role([.read], .only([home])), looker = try role([.availability], .only([home]))

@@ -122,8 +122,8 @@ package struct Role: Sendable, Equatable {
     }
 
     /// The time that the role can see and change.
-    package func window(now: Instant) -> Span {
-        Span(from: Instant(secondsSince1970: now.secondsSince1970 - daysBack * 86_400),
+    package func window(now: Instant) -> TimeSpan {
+        TimeSpan(from: Instant(secondsSince1970: now.secondsSince1970 - daysBack * 86_400),
              to: Instant(secondsSince1970: now.secondsSince1970 + daysAhead * 86_400))!
     }
 }

@@ -64,7 +64,7 @@ let package = Package(
         tests("Changes"),
         tests("GoogleCalendar"),
         tests("AgentInterface"),
-        tests("PhotonCalendar", [photon("HTTPCore")]),
+        tests("PhotonCalendar", [photon("HTTPCore"), photon("HTTP1"), photon("HTTPServer"), photon("HTTPTestSupport")]),
         tests("CalendarTestSupport"),
     ],
     swiftLanguageModes: [.v6]

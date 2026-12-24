@@ -27,7 +27,7 @@ package struct Series: Sendable, Hashable {
     /// - Parameters:
     ///   - zone: where the days of an all-day event begin and end.
     ///   - limit: most dates to give.
-    package func occurrences(in range: Span, daysIn zone: Zone, limit: Int) throws(RepeatError) -> Occurrences {
+    package func occurrences(in range: TimeSpan, daysIn zone: Zone, limit: Int) throws(RepeatError) -> Occurrences {
         var found: [Occurrence] = []
         // From before the first date that can reach into the range, to after the last one that can start in it.
         let length = time.span(daysIn: zone).length
@@ -97,7 +97,7 @@ package struct Series: Sendable, Hashable {
     private static func date(_ seconds: Int) -> CivilDate? { Zone.utc.civilTime(at: Instant(secondsSince1970: seconds))?.date }
 }
 
-extension Span {
+extension TimeSpan {
     var length: Int { end.secondsSince1970 - start.secondsSince1970 }
 }
 

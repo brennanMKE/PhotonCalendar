@@ -27,7 +27,7 @@ package struct Expansion: Sendable, Equatable {
     ///   - events: of one calendar, each with its changed dates if it has any.
     ///   - zone: where the days of all-day events begin and end.
     ///   - limit: most dates.
-    package init(_ events: [Event], in range: Span, daysIn zone: Zone, limit: Int) {
+    package init(_ events: [Event], in range: TimeSpan, daysIn zone: Zone, limit: Int) {
         var changed: [EventID: Set<OccurrenceKey>] = [:]
         for case let (id, key) in events.compactMap(\.changedDate) { changed[id, default: []].insert(key) }
 

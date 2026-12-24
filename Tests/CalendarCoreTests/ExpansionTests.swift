@@ -21,7 +21,7 @@ import Testing
     }
 
     private func expand(_ events: [Event], from: Int = 1, to: Int = 31, limit: Int = 100) throws -> Expansion {
-        let range = try #require(Span(from: day(from).span(daysIn: .utc).start, to: day(to).span(daysIn: .utc).start))
+        let range = try #require(TimeSpan(from: day(from).span(daysIn: .utc).start, to: day(to).span(daysIn: .utc).start))
         return Expansion(events, in: range, daysIn: .utc, limit: limit)
     }
 

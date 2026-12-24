@@ -139,7 +139,7 @@ extension CivilTime {
     }
 
     @Test func overlapping() throws {
-        func span(_ a: Int, _ b: Int) throws -> Span { try #require(Span(from: .init(secondsSince1970: a), to: .init(secondsSince1970: b))) }
+        func span(_ a: Int, _ b: Int) throws -> TimeSpan { try #require(TimeSpan(from: .init(secondsSince1970: a), to: .init(secondsSince1970: b))) }
         #expect(try span(0, 10).overlaps(span(9, 20)))
         #expect(try !span(0, 10).overlaps(span(10, 20)))
         #expect(try !span(10, 20).overlaps(span(0, 10)))
@@ -147,6 +147,6 @@ extension CivilTime {
         #expect(try span(0, 10).overlaps(span(5, 5)))
         #expect(try span(0, 0).overlaps(span(0, 10)))
         #expect(try !span(10, 10).overlaps(span(0, 10)))
-        #expect(Span(from: .init(secondsSince1970: 1), to: .init(secondsSince1970: 0)) == nil)
+        #expect(TimeSpan(from: .init(secondsSince1970: 1), to: .init(secondsSince1970: 0)) == nil)
     }
 }
