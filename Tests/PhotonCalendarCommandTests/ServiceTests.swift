@@ -8,14 +8,14 @@ import Testing
 @testable import PhotonCalendar
 @testable import PhotonCalendarCommand
 
-/// The program that this build made, beside the test bundle.
+/// The program that this build made: beside the test bundle, or in it on Linux, where the bundle is the folder of all products.
 private var program: URL {
     get throws {
         var folder = Bundle(for: Marker.self).bundleURL
         while folder.path() != "/" {
-            folder.deleteLastPathComponent()
             let program = folder.appending(path: "photoncalendar")
             if FileManager.default.isExecutableFile(atPath: program.path()) { return program }
+            folder.deleteLastPathComponent()
         }
         throw CocoaError(.fileNoSuchFile)
     }
