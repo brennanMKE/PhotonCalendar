@@ -1,4 +1,5 @@
 // Follows PhotonMail's Sources/PhotonMail/Configuration/ConfigurationReader.swift at 6f7f440. Security fixes go to both.
+// The warning about lookalike letters is from 2064c63.
 
 import AgentInterface
 import CalendarCore
@@ -530,7 +531,15 @@ struct ConfigurationReader {
 
     private mutating func address(_ node: Node) -> EmailAddress? {
         guard let text = text(node) else { return nil }
-        if let address = EmailAddress(text) { return address }
+        if let address = EmailAddress(text) {
+            // A copied address can have a letter of another script that looks like a plain one, and be somebody else's.
+            let others = text.unicodeScalars.filter { !$0.isASCII }.prefix(5).map { scalar in
+                let digits = String(scalar.value, radix: 16, uppercase: true)
+                return "U+" + String(repeating: "0", count: max(0, 4 - digits.count)) + digits
+            }
+            if !others.isEmpty { warn("has characters that aren't plain letters, digits or signs (\(others.joined(separator: ", "))); make sure that it is who you mean", at: node) }
+            return address
+        }
         error("must be an address such as ann@example.com", at: node)
         return nil
     }

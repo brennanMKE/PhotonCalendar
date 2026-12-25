@@ -47,7 +47,7 @@ Move the folder only as a whole.
 | `google` | `account`: your address. `appID`: the client ID of your own app at Google |
 | `caldav` | In place of `google`: a [CalDAV server](#a-caldav-server) |
 | `calendars` | The names that agents see, each with the calendar's id at Google or at your server. At Google, the id of your main calendar is your address. If somebody else shares a calendar with you, their events in it count as other people's, and agents can't answer invitations there |
-| `knownPeople` | Addresses. Events that other people made are hidden from agents, because anybody can send an invitation with instructions for agents in it. That you accepted an invitation doesn't put its sender here |
+| `knownPeople` | Addresses. Events that other people made are hidden from agents, because anybody can send an invitation with instructions for agents in it. That you accepted an invitation doesn't put its sender here. `check` warns about characters other than ASCII, because a copied address can have a letter that only looks like the right one |
 | `roles` | Roles by name |
 | `agents` | Agents by name: `role`, and `keys` |
 

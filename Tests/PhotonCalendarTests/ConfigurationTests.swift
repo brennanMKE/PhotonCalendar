@@ -171,6 +171,10 @@ private func problems(replacing old: String, with new: String) throws -> [String
         #expect(try problems(replacing: "\"role\": \"assistant\"", with: "\"role\": \"availability\"").contains { $0.contains("no agent has this role") })
         #expect(try problems(replacing: "\"id\": \"scheduler-1\"", with: "\"revoked\": true, \"id\": \"scheduler-1\"").contains { $0.contains("no key that works") })
         #expect(try problems(replacing: "\"family\":", with: "\"Personal\": \"x@example.com\", \"family\":").contains { $0.contains("looks like \"personal\"") })
+        // Two Cyrillic letters.
+        #expect(try problems(replacing: "\"sam@example.com\"", with: "\"s\u{430}m@ex\u{430}mple.com\"").contains {
+            $0.hasPrefix("warning: ") && $0.contains("knownPeople[0]: has characters") && $0.contains("(U+0430, U+0430)")
+        })
         // The same name for Swift, but not the same bytes.
         #expect(try problems(replacing: "\"family\":", with: "\"caf\u{E9}\": \"x@example.com\", \"cafe\u{301}\": \"y@example.com\", \"family\":")
             .contains { $0.hasPrefix("error: ") && $0.contains("spelled with other characters") })
