@@ -46,5 +46,5 @@ for arch in "$@"; do
   headers=$("$(dirname "$SWIFT")/llvm-objdump" -p "$program")
   case "$headers" in *INTERP*|*NEEDED*) fail "$program isn't static" ;; esac
   case "$headers" in *STACK*) ;; *) fail "$program has no stack size" ;; esac
-  echo "$program: $(file -b "$program" | cut -d, -f1-2,4), $(stat -f %z "$program") bytes"
+  echo "$program: $(file -b "$program" | cut -d, -f1-2,4), $(($(wc -c < "$program"))) bytes"
 done

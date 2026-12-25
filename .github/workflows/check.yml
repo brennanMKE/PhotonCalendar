@@ -36,3 +36,34 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: swift --version
       - run: scripts/check.sh
+  # Builds the static program, and runs it on a system with data about time zones and on one without.
+  static-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, machine: ubuntu-latest }
+          - { arch: aarch64, machine: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    env:
+      ARCH: ${{ matrix.arch }}
+      SDK: https://download.swift.org/swift-6.4.3-release/static-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz
+      # From https://www.swift.org/api/v1/install/releases.json
+      SDK_CHECKSUM: 529e6982974de78793c8348c1459105a772f54b464a51edf074e5b9c4bfe7c73
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD:/source" -w /source -e ARCH -e SDK -e SDK_CHECKSUM -e SWIFT=/usr/bin/swift -e CHECK_JOBS=4 swift:6.4.3 sh -euc '
+            apt-get update -q && apt-get install -yq --no-install-recommends file
+            swift sdk install "$SDK" --checksum "$SDK_CHECKSUM"
+            scripts/linux/build-static.sh "$ARCH"'
+          mkdir program
+          cp "$(find ".build/linux-$ARCH" -path "*/Products/*" -type f -name photoncalendar | head -n 1)" program/
+      - name: Run on Ubuntu
+        run: scripts/linux/smoke.sh program/photoncalendar
+      - name: Run on Alpine
+        run: docker run --rm --user 1000:1000 -v "$PWD:/source:ro" -w /source alpine sh -c "ls /usr/share/zoneinfo 2>&1 | head -n 1; scripts/linux/smoke.sh program/photoncalendar"
