@@ -1,7 +1,11 @@
 # PhotonCalendar on Linux
 
-**Nothing here has run on Linux yet,** and PhotonCalendar can't be used with a real calendar there: PhotonHTTP has no HTTPS client for Linux,
-so `sign-in` and `serve <folder>` stop and say so. What works without it is the trial, `serve --port`. (#0036)
+**PhotonCalendar can't be used with a real calendar on Linux yet:** PhotonHTTP has no HTTPS client for Linux,
+so `sign-in` and `serve <folder>` stop and say so. What works without it is the trial, `serve --port`.
+
+GitHub runs all tests on Linux (x86_64, glibc) after each push. It also builds the static program for x86_64 and aarch64, and
+[smoke.sh](../scripts/linux/smoke.sh) starts the trial with it on Ubuntu and on Alpine, asks it something and stops it. **Not tried yet:** the service of systemd,
+a Raspberry Pi, and other computers connecting.
 
 ## Two builds
 
@@ -40,25 +44,13 @@ sudo -u photoncalendar photoncalendar create-configuration /var/lib/photoncalend
 
 Then configure it and sign in as in [INSTALL.md](INSTALL.md), with this user and folder, and start it with `systemctl enable --now photoncalendar`.
 
-## To run on a Linux machine
+## To check it on your Linux machine
 
-As a user that isn't root, and without a real calendar.
-
-```bash
-scripts/check.sh                                      # must end with "check: passed"
-```
-
-This was never compiled with glibc, so there may be something to fix. Then the static program:
+As a user that isn't root. No real calendar is needed.
 
 ```bash
-./photoncalendar --version
-./photoncalendar serve --port 8090 &                  # prints a key
-curl -i -H "Authorization: Bearer KEY" http://127.0.0.1:8090/calendar/status       # 200
-curl -i http://127.0.0.1:8090/calendar/status                                      # 401
-kill -TERM $!; wait $!; echo $?                       # 0
-mkdir -m 700 own; cp example-config.json own/photoncalendar.json; chmod 600 own/photoncalendar.json
-./photoncalendar check own; echo $?                   # 0
-chmod 640 own/photoncalendar.json; ./photoncalendar check own; echo $?             # 1
+scripts/check.sh                                 # builds and tests, must end with "check: passed"
+scripts/linux/smoke.sh path/to/photoncalendar    # any build, must end with "smoke: passed"
 ```
 
-Do the last part again on a system without `/usr/share/zoneinfo`: it must work, or name the package `tzdata`.
+The static program has the data about time zones in it: it also runs where `/usr/share/zoneinfo` is missing.

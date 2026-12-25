@@ -5,6 +5,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# Only the newest push matters, and the jobs for macOS wait long for a machine.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 env:
   CHECK_TIMEOUT: 1500
   CHECK_JOBS: 3
