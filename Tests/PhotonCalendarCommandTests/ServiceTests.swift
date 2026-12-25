@@ -91,7 +91,7 @@ private final class Marker {}
     @Test func moreFilesMayBeOpen() {
         func limit() -> rlimit {
             var limit = rlimit()
-            getrlimit(RLIMIT_NOFILE, &limit)
+            getrlimit(PhotonCalendarCommand.openFiles, &limit)
             return limit
         }
         let before = limit()

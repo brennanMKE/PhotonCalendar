@@ -202,18 +202,19 @@ struct PhotonCalendarCommand {
         .byteStream(try BSDSocketListener(configuration: .init(host: "127.0.0.1", port: port)))
     }
 
+    #if canImport(Glibc)
+    static let openFiles = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
+    #else
+    static let openFiles = RLIMIT_NOFILE
+    #endif
+
     /// Many connections need more open files than the 256 that macOS gives a program.
     static func raiseFileLimit(to wanted: rlim_t = 4096) {
         var limit = rlimit()
-        #if canImport(Glibc)
-        let kind = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
-        #else
-        let kind = RLIMIT_NOFILE
-        #endif
-        guard getrlimit(kind, &limit) == 0, limit.rlim_cur < wanted else { return }
+        guard getrlimit(openFiles, &limit) == 0, limit.rlim_cur < wanted else { return }
         limit.rlim_cur = min(wanted, limit.rlim_max)
         // If it can't be raised, the old one is used.
-        setrlimit(kind, &limit)
+        setrlimit(openFiles, &limit)
     }
 
     private static func complain(_ words: String) { FileHandle.standardError.write(Data("photoncalendar: \(words)\n".utf8)) }
