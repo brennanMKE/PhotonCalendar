@@ -145,7 +145,8 @@ A role grants **actions** within **limits**. Everything not granted is refused.
 - On a Mac first, then Linux: a Raspberry Pi with an external drive, or a small rented server.
 - Agora is the first user, through its runner's connected MCP servers. Nothing is made for Agora alone.
 - An agent in Agora can post what it read, and everyone in the room sees it. The guide has to say so.
-- On Linux, PhotonHTTP has no TLS for outgoing connections yet (its issue 0300), so `URLSession` is used there.
+- On Linux, PhotonHTTP has no TLS for outgoing connections yet (its issue 0300), so real calendars wait for that. `URLSession` isn't
+  used in its place: it crashed there when a session ended, and sent a `DELETE` twice (#0055).
 
 ## 9. Milestones
 
@@ -190,7 +191,7 @@ The owner asked not to wait for decisions that an agent can make. Each of these 
 - **Nothing is shown without a record.** If the audit log can't be written, the tools refuse.
 - **Google expands repeating events** when reading, so agents see the same dates as the owner does in Google's app.
 - **HTTPS comes from PhotonHTTP's client,** to Google's two hosts only. It has no HTTPS on Linux yet, so there the provider isn't
-  available (#0036).
+  available (#0055).
 - **The login is in a file** that only PhotonCalendar's user can read. If that user is you, every program you run can read it.
 - **A service with a user of its own** is the way to install it. Its output is in the same private folder. It starts only once somebody has signed in.
 - **One private folder** holds the configuration, the login, the audit log and later the change ledger, so that limits can't be

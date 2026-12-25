@@ -33,7 +33,7 @@ package struct Account: Sendable {
         guard let configuration = check.configuration else {
             throw CommandProblem("\(OwnFolder.configurationName) has mistakes. Run: photoncalendar check <folder>")
         }
-        guard let client = ProviderClient.overHTTPS() else { throw CommandProblem("This system can't make HTTPS connections yet. See issue #0036.") }
+        guard let client = ProviderClient.overHTTPS() else { throw CommandProblem("This system can't make HTTPS connections yet. See issue #0055.") }
         self.init(folder: folder, configuration: configuration, client: client, now: now)
     }
 

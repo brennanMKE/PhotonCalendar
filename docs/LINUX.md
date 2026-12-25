@@ -1,7 +1,7 @@
 # PhotonCalendar on Linux
 
 **PhotonCalendar can't be used with a real calendar on Linux yet:** PhotonHTTP has no HTTPS client for Linux,
-so `sign-in` and `serve <folder>` stop and say so. What works without it is the trial, `serve --port`.
+so `sign-in` and `serve <folder>` stop and say so (#0055). What works without it is the trial, `serve --port`.
 
 GitHub runs all tests on Linux (x86_64, glibc) after each push. It also builds the static program for x86_64 and aarch64, and
 [smoke.sh](../scripts/linux/smoke.sh) starts the trial with it on Ubuntu and on Alpine, asks it something and stops it. **Not tried yet:** the service of systemd,
