@@ -78,18 +78,16 @@ struct PhotonCalendarCommand {
         """
 
     static func main() async {
-        // The output may be a pipe, and whoever reads it waits for the address.
-        setvbuf(stdout, nil, _IOLBF, 0)
         switch Command(Array(CommandLine.arguments.dropFirst())) {
         case nil:
             FileHandle.standardError.write(Data((usage + "\n").utf8))
             exit(2)
         case .version:
-            print("photoncalendar \(PhotonCalendar.version)")
+            show("photoncalendar \(PhotonCalendar.version)")
         case .check(let folder):
             do {
                 let report = try await blocking { try OwnFolder(folder).report() }
-                print(report.text, terminator: "")
+                show(report.text, terminator: "")
                 exit(report.isUsable ? 0 : 1)
             } catch {
                 FileHandle.standardError.write(Data("photoncalendar: The folder can't be used: \(error)\n".utf8))
@@ -97,7 +95,7 @@ struct PhotonCalendarCommand {
             }
         case .key:
             let key = AgentToken.random()
-            print("""
+            show("""
                 Give this key to one agent, and to nobody else. It is shown only now:
 
                 \(key.reveal())
@@ -106,15 +104,15 @@ struct PhotonCalendarCommand {
 
                 {"id": "laptop", "sha256": "\(key.hash)"}
                 """)
-        case .tryOut(let port, let showsStrangers): await orExit { try await tryOut(on: listener(port), showsStrangers: showsStrangers) { print($0) } }
+        case .tryOut(let port, let showsStrangers): await orExit { try await tryOut(on: listener(port), showsStrangers: showsStrangers) { show($0) } }
         case .createConfiguration(let folder):
             await orExit {
                 do { try await blocking { try OwnFolder(folder).createConfiguration() } } catch { throw CommandProblem("No configuration was written: \(error)") }
-                print("Change \(OwnFolder.configurationName) in the folder now. docs/CONFIGURATION.md describes it.")
+                show("Change \(OwnFolder.configurationName) in the folder now. docs/CONFIGURATION.md describes it.")
             }
         case .serve(let folder, let logs):
             let log = logs ? OutputLog(folder: folder, now: now) : nil
-            let say: @Sendable (String) -> Void = { if let log { log.write($0) } else { print($0) } }
+            let say: @Sendable (String) -> Void = { if let log { log.write($0) } else { show($0) } }
             let complain: @Sendable (String) -> Void = { if let log { log.write($0) } else { Self.complain($0) } }
             do { try log?.check() } catch {
                 Self.complain("The log can't be written: \(error)")
@@ -141,8 +139,8 @@ struct PhotonCalendarCommand {
                         throw CommandProblem("There was no password.")
                     }
                     let calendars = try await account.signIn(password: password)
-                    print("You are signed in. The ids of your calendars, for \(OwnFolder.configurationName):\n")
-                    for calendar in calendars { print("  \(calendar)") }
+                    show("You are signed in. The ids of your calendars, for \(OwnFolder.configurationName):\n")
+                    for calendar in calendars { show("  \(calendar)") }
                     await account.close()
                     return
                 }
@@ -150,24 +148,24 @@ struct PhotonCalendarCommand {
                     throw CommandProblem("There was no client secret.")
                 }
                 try await signIn(to: account, secret: secret) { page in
-                    print("Open this page in a browser on this computer, and sign in:\n\n\(page)\n")
+                    show("Open this page in a browser on this computer, and sign in:\n\n\(page)\n")
                 }
-                print("You are signed in. Start it with: photoncalendar serve <folder>")
+                show("You are signed in. Start it with: photoncalendar serve <folder>")
             }
         case .signOut(let folder):
             await orExit {
                 try await Account(folder: folder, now: now).signOut()
-                print("The login has ended.")
+                show("The login has ended.")
             }
         case .stop(let folder):
             await orExit {
                 do { try await OwnFolder(folder).stopChanges() } catch { throw CommandProblem("Changes were NOT stopped: \(error). End photoncalendar serve instead.") }
-                print("Agents can't change anything any more. They can still read.")
+                show("Agents can't change anything any more. They can still read.")
             }
         case .createLedger(let folder):
             await orExit {
                 do { try await OwnFolder(folder).createLedger() } catch { throw CommandProblem("No ledger was made: \(error).") }
-                print("The ledger is there, and has counted nothing yet.")
+                show("The ledger is there, and has counted nothing yet.")
             }
         }
     }

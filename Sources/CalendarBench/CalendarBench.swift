@@ -21,7 +21,6 @@ struct Hello: HTTPHandler {
 @main
 struct CalendarBench {
     static func main() async throws {
-        setvbuf(stdout, nil, _IOLBF, 0)
         #if DEBUG
         print("**This is a debug build, so the numbers mean nothing.** Use `swift run -c release CalendarBench`.\n")
         #endif

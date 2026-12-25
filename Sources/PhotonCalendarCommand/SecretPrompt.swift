@@ -12,14 +12,13 @@ enum SecretPrompt {
         var old = termios()
         // Not a terminal, so nothing is shown anyway.
         guard tcgetattr(STDIN_FILENO, &old) == 0 else { return readLine() }
-        print(words, terminator: " ")
-        fflush(stdout)
+        show(words, terminator: " ")
         var hidden = old
         hidden.c_lflag &= ~tcflag_t(ECHO)
         guard tcsetattr(STDIN_FILENO, TCSAFLUSH, &hidden) == 0 else { return nil }
         defer {
             _ = tcsetattr(STDIN_FILENO, TCSAFLUSH, &old)
-            print()
+            show()
         }
         return readLine()
     }
