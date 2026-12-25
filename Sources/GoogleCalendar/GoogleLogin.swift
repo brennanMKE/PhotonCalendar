@@ -43,10 +43,12 @@ package struct GoogleLogin: Sendable, Equatable {
     }
 }
 
-package enum LoginFileError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum LoginFileError: PrivateFileUserError, Sendable, Hashable, CustomStringConvertible {
     case file(PrivateFileError)
     /// Nobody hears where, because the text there may be a secret.
     case damaged
+
+    package var isInUse: Bool { self == .file(.inUse) }
 
     package var description: String {
         switch self {

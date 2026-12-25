@@ -25,10 +25,12 @@ package struct CalDAVAccount: Sendable, Equatable {
     }
 }
 
-package enum CalDAVLoginError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum CalDAVLoginError: PrivateFileUserError, Sendable, Hashable, CustomStringConvertible {
     case file(PrivateFileError)
     /// Nobody hears where, because the text there may be a secret.
     case damaged
+
+    package var isInUse: Bool { self == .file(.inUse) }
 
     package var description: String {
         switch self {

@@ -1,3 +1,5 @@
+import AuditLog
+import CalDAV
 package import CalendarCore
 import GoogleCalendar
 package import HTTPCore
@@ -41,7 +43,7 @@ package struct Account: Sendable {
     package func signOut() async throws {
         if case .calDAV = configuration.provider {
             let wasThere: Bool
-            do { wasThere = try await blocking { [folder] in try folder.password.remove() } } catch { throw CommandProblem("\(error)") }
+            do { wasThere = try await whenFree { [folder] () throws(CalDAVLoginError) in try folder.password.remove() } } catch { throw CommandProblem("\(error)") }
             guard wasThere else { throw CommandProblem("Nobody is signed in.") }
             return
         }
@@ -51,7 +53,7 @@ package struct Account: Sendable {
         do { try await GoogleSignInHost(client: client).revoke(login) } catch {
             throw CommandProblem("Google can't be reached, so the login is still valid and was kept. Try again.")
         }
-        do { try await blocking { [folder] in try folder.logins.remove(login.account) } } catch {
+        do { try await whenFree { [folder] () throws(LoginFileError) in try folder.logins.remove(login.account) } } catch {
             throw CommandProblem("The login has ended at Google, but is still in the file: \(error)")
         }
     }
@@ -128,7 +130,7 @@ package final class SignInAttempt: HTTPHandler {
             guard owner == account.configuration.account else {
                 throw CommandProblem("You signed in with another account than the one in \(OwnFolder.configurationName). That login wasn't stored.")
             }
-            do { try await blocking { [folder = account.folder] in try folder.logins.store(login) } } catch {
+            do { try await whenFree { [folder = account.folder] () throws(LoginFileError) in try folder.logins.store(login) } } catch {
                 throw CommandProblem("The login wasn't stored: \(error).")
             }
         }

@@ -169,7 +169,8 @@ private struct ImpatientClock: Clock {
     // MARK: Everything at once
 
     /// Agents, the owner in the provider's own app, approvals, undoing, lost connections and restarts in a random order.
-    @Test(arguments: Provider.allCases) func randomCourses(provider: Provider) async throws {
+    /// It computes for a long time. One provider after the other, so that each has a minute of its own, also on a busy computer.
+    @Test(.serialized, arguments: Provider.allCases) func randomCourses(provider: Provider) async throws {
         let counts = try await withThrowingTaskGroup(of: [Int].self) { group in
             for seed in 0..<4 { group.addTask { try await randomCourse(seed, provider.world()) } }
             return try await group.reduce(into: [0, 0, 0, 0]) { sum, counts in for index in counts.indices { sum[index] += counts[index] } }

@@ -62,8 +62,11 @@ jobs:
       - name: Build
         run: |
           docker run --rm -v "$PWD:/source" -w /source -e ARCH -e SDK -e SDK_CHECKSUM -e SWIFT=/usr/bin/swift -e CHECK_JOBS=4 swift:6.4.3 sh -euc '
-            apt-get update -q && apt-get install -yq --no-install-recommends file
-            swift sdk install "$SDK" --checksum "$SDK_CHECKSUM"
+            apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates curl file
+            # Not with the address: the download in Swift 6.4.3 on Linux sometimes crashes when it is done.
+            curl -fsSL --retry 3 -o /tmp/sdk.artifactbundle.tar.gz "$SDK"
+            echo "$SDK_CHECKSUM  /tmp/sdk.artifactbundle.tar.gz" | sha256sum -c -
+            swift sdk install /tmp/sdk.artifactbundle.tar.gz
             scripts/linux/build-static.sh "$ARCH"'
           mkdir program
           cp "$(find ".build/linux-$ARCH" -path "*/Products/*" -type f -name photoncalendar | head -n 1)" program/

@@ -1,3 +1,4 @@
+import AuditLog
 import CalDAV
 import CalendarCore
 import HTTPCore
@@ -23,7 +24,7 @@ extension Account {
             }
             throw CommandProblem(words)
         }
-        do { try await blocking { [folder] in try folder.password.store(password: password, for: account) } } catch { throw CommandProblem("The password wasn't stored: \(error).") }
+        do { try await whenFree { [folder] () throws(CalDAVLoginError) in try folder.password.store(password: password, for: account) } } catch { throw CommandProblem("The password wasn't stored: \(error).") }
         return names.map { "\(ShownText.quoted($0.id.value))\($0.name.map { " is \(ShownText.quoted($0))" } ?? "")" }
     }
 }

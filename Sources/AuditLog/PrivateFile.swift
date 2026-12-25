@@ -1,5 +1,7 @@
 // Follows PhotonMail's Sources/PhotonMail/Configuration/PasswordFile.swift at 6f7f440. Security fixes go to both.
 
+import HTTPCore
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -30,6 +32,26 @@ package enum PrivateFileError: Error, Sendable, Hashable, CustomStringConvertibl
         case .inUse: "another command is changing it; try again"
         case .system(let step, let code): "\(String(cString: strerror(code))) (\(step))"
         case .uncertain(let code): "it was changed, but may not be on the disk yet: \(String(cString: strerror(code)))"
+        }
+    }
+}
+
+/// An error that may only mean that another process is changing a file in the same folder.
+package protocol PrivateFileUserError: Error {
+    var isInUse: Bool { get }
+}
+
+/// Runs `change`, which blocks and changes a ``PrivateFile``. If another process does the same just now, it tries again for half a second.
+/// Nothing was read or written then.
+package func whenFree<Value: Sendable, Failure: PrivateFileUserError>(
+    _ change: @escaping @Sendable () throws(Failure) -> Value
+) async throws(Failure) -> Value {
+    var attempts = 0
+    while true {
+        do throws(Failure) { return try await blocking(change) } catch {
+            attempts += 1
+            guard error.isInUse, attempts < 20 else { throw error }
+            try? await Task.sleep(for: .milliseconds(25))
         }
     }
 }
@@ -69,6 +91,8 @@ package struct PrivateFile: Sendable {
             let code = errno
             throw code == EWOULDBLOCK ? .inUse : .system(.lock, code: code)
         }
+        // Closing the folder isn't enough: a program that starts meanwhile has it open for a moment too, and would keep the lock.
+        defer { _ = flock(folder.raw, LOCK_UN) }
         try removeNew(in: folder)
         let old = try read(in: folder), new: [UInt8]?
         do throws(Failure) { new = try edit(old) } catch { return .failure(error) }

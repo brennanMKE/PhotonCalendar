@@ -46,7 +46,7 @@ package enum ChangeRefusal: Error, Sendable, Hashable {
 }
 
 /// Why the ledger can't be used. Nothing may be changed then.
-package enum LedgerError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum LedgerError: PrivateFileUserError, Sendable, Hashable, CustomStringConvertible {
     /// There is no ledger. Somebody may have deleted it, so it is never made again by itself.
     case missing
     case alreadyExists
@@ -58,6 +58,8 @@ package enum LedgerError: Error, Sendable, Hashable, CustomStringConvertible {
     /// The change isn't open.
     case notOpen
     case file(PrivateFileError)
+
+    package var isInUse: Bool { self == .file(.inUse) }
 
     package var description: String {
         switch self {
@@ -127,7 +129,7 @@ package final class ChangeLedger: Sendable {
     /// Makes an empty ledger. **Only for a command of the owner,** because an empty ledger has counted nothing. It throws if
     /// there is one, even a damaged one.
     package func create() async throws(LedgerError) {
-        try await blocking { [file, clock] () throws(LedgerError) in
+        try await whenFree { [file, clock] () throws(LedgerError) in
             let result: Result<Void, LedgerError>
             do throws(PrivateFileError) {
                 result = try file.change { old throws(LedgerError) in
@@ -255,19 +257,9 @@ package final class ChangeLedger: Sendable {
 
     @discardableResult
     private func update<Value: Sendable>(_ body: @escaping @Sendable (inout LedgerBook) -> Value) async throws(LedgerError) -> Value {
-        var attempts = 0
-        while true {
-            do throws(LedgerError) {
-                return try await blocking { [self] () throws(LedgerError) in
-                    // Only one at a time here. The lock on the folder is for other processes.
-                    try turn.withLock { _ throws(LedgerError) in try updateNow(body) }
-                }
-            } catch {
-                // Another process holds the folder for a moment. Nothing was read or written yet.
-                attempts += 1
-                guard error == .file(.inUse), attempts < 20 else { throw error }
-                try? await Task.sleep(for: .milliseconds(25))
-            }
+        try await whenFree { [self] () throws(LedgerError) in
+            // Only one at a time here. The lock on the folder is for other processes.
+            try turn.withLock { _ throws(LedgerError) in try updateNow(body) }
         }
     }
 

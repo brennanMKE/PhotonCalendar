@@ -1,5 +1,6 @@
 import CalendarCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AuditLog
@@ -49,6 +50,52 @@ import Testing
         let result = try file.change { (_) throws(CancellationError) in throw CancellationError() }
         if case .success = result { #expect(Bool(false)) }
         #expect(try folder.text("logins") == "one two")
+    }
+
+    /// Another process, here another open folder, changes something in it.
+    private func lockingFolder() -> Descriptor {
+        let other = Descriptor(raw: open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC))
+        #expect(flock(other.raw, LOCK_EX | LOCK_NB) == 0)
+        return other
+    }
+
+    /// A program that starts during a change gets a copy of the open folder, and with it the lock.
+    @Test func aCopyOfTheFolderDoesNotKeepTheLock() throws {
+        var copy: Int32 = -1
+        _ = try file.change { (_) throws(Never) in
+            for number in Int32(3)..<256 {
+                var one = stat(), two = stat()
+                if fstat(number, &one) == 0, stat(folder.path, &two) == 0, one.st_ino == two.st_ino, one.st_dev == two.st_dev { copy = dup(number); break }
+            }
+            return Array("one".utf8)
+        }
+        #expect(copy >= 0)
+        defer { close(copy) }
+        #expect(replace("two") == nil)
+    }
+
+    @Test func waitingForAnotherProcess() async throws {
+        do {
+            let other = lockingFolder()
+            #expect(replace("one") == .inUse)
+            _ = consume other
+        }
+        let attempts = Mutex(0)
+        let file = file
+        let held = Mutex<Int32>(open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC))
+        #expect(held.withLock { flock($0, LOCK_EX | LOCK_NB) } == 0)
+        try await whenFree { () throws(FileProblem) in
+            // It is free from the third attempt on.
+            if attempts.withLock({ $0 += 1; return $0 }) == 3 { held.withLock { _ = close($0) } }
+            do throws(PrivateFileError) { try file.replace(with: Array("one".utf8)) } catch { throw FileProblem(file: error) }
+        }
+        #expect(attempts.withLock { $0 } == 3)
+        #expect(try folder.text("logins") == "one")
+    }
+
+    private struct FileProblem: PrivateFileUserError {
+        let file: PrivateFileError
+        var isInUse: Bool { file == .inUse }
     }
 
     @Test func onlyAPrivateFileInAPrivateFolder() throws {
